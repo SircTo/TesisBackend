@@ -75,4 +75,52 @@ describe('/api/caja', () => {
     expect(res.body).toMatchObject({ total: 1, page: 1, pageSize: 10 });
     expect(res.body.data).toHaveLength(1);
   });
+
+  it('403 un garzón no puede registrar movimientos', async () => {
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', GARZON())
+      .send({ tipo: 'gasto', monto: 5000 });
+    expect(res.status).toBe(403);
+  });
+
+  it('201 admin registra un gasto (tipo_pago efectivo por defecto)', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    cajaModel.crearMovimiento.mockResolvedValue({ id: 1, caja_sesion_id: 5, tipo: 'gasto', tipo_pago: 'efectivo', monto: 5000, descripcion: 'Verduras', usuario_id: 1 });
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .send({ tipo: 'gasto', monto: 5000, descripcion: 'Verduras' });
+    expect(res.status).toBe(201);
+    expect(cajaModel.crearMovimiento).toHaveBeenCalledWith(
+      { sesionId: 5, tipo: 'gasto', tipoPago: 'efectivo', monto: 5000, descripcion: 'Verduras', usuarioId: 1 }
+    );
+  });
+
+  it('201 jefe de cocina registra un retiro', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    cajaModel.crearMovimiento.mockResolvedValue({ id: 2, caja_sesion_id: 5, tipo: 'retiro', tipo_pago: 'efectivo', monto: 20000, descripcion: null, usuario_id: 1 });
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', JEFE())
+      .send({ tipo: 'retiro', monto: 20000 });
+    expect(res.status).toBe(201);
+  });
+
+  it('409 si no hay caja abierta al registrar un movimiento', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(null);
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .send({ tipo: 'gasto', monto: 5000 });
+    expect(res.status).toBe(409);
+  });
+
+  it('400 si el tipo de movimiento es inválido', async () => {
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .send({ tipo: 'otro', monto: 5000 });
+    expect(res.status).toBe(400);
+  });
 });

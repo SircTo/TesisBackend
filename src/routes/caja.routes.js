@@ -2,6 +2,7 @@
 
 const { Router } = require('express');
 const { authenticate } = require('../middlewares/auth.middleware');
+const { authorize } = require('../middlewares/authorize.middleware');
 const ctrl = require('../controllers/caja.controller');
 
 const router = Router();
@@ -12,5 +13,8 @@ router.use(authenticate);
 router.post('/apertura', ctrl.abrir);
 router.get('/actual', ctrl.actual);
 router.get('/', ctrl.listar);
+
+// Movimientos: solo administrador y jefe de cocina.
+router.post('/movimientos', authorize('administrador', 'jefe_cocina'), ctrl.crearMovimiento);
 
 module.exports = router;

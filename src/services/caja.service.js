@@ -107,4 +107,17 @@ async function listar({ page = 1, pageSize = 20 } = {}) {
   return { data, total, page, pageSize };
 }
 
-module.exports = { abrir, actual, listar, construirArqueo };
+async function registrarMovimiento({ tipo, tipoPago, monto, descripcion }, actorId) {
+  const abierta = await cajaModel.buscarSesionAbierta();
+  if (!abierta) throw new ApiError(409, 'No hay una caja abierta.');
+  const mov = await cajaModel.crearMovimiento({
+    sesionId: abierta.id, tipo, tipoPago, monto, descripcion, usuarioId: actorId,
+  });
+  await trazabilidad.registrar({
+    usuarioId: actorId, accion: 'registrar', entidad: 'caja_movimientos', entidadId: mov.id,
+    detalle: `Registró un ${tipo} de ${monto} (${tipoPago}) en la caja #${abierta.id}`,
+  });
+  return mov;
+}
+
+module.exports = { abrir, actual, listar, registrarMovimiento, construirArqueo };
