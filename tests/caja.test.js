@@ -182,4 +182,36 @@ describe('/api/caja', () => {
       .send({ conteo: [] });
     expect(res.status).toBe(400);
   });
+
+  it('200 devuelve el arqueo de una sesión con los totales calculados', async () => {
+    cajaModel.buscarPorId.mockResolvedValue({ ...sesionAbierta, estado: 'cerrada', cierre_usuario_id: 2, cierre_at: '2026-07-24T00:00:00Z', observaciones: 'ok' });
+    cajaModel.resumenPagos.mockResolvedValue([
+      { tipo_pago: 'efectivo', ventas: 200000, propinas: 10000 },
+      { tipo_pago: 'tarjeta', ventas: 300000, propinas: 5000 },
+    ]);
+    cajaModel.resumenMovimientos.mockResolvedValue([
+      { tipo: 'gasto', tipo_pago: 'efectivo', total: 50000 },
+    ]);
+    cajaModel.listarConteo.mockResolvedValue([
+      { tipo_pago: 'efectivo', monto_contado: 260000 },
+    ]);
+    const res = await request(app).get('/api/caja/5/arqueo').set('Authorization', ADMIN());
+    expect(res.status).toBe(200);
+    expect(res.body.numero).toBe(5);
+    // ingresos: efectivo 210000, tarjeta 305000 => total 515000
+    expect(res.body.ingresos.total).toBe(515000);
+    expect(res.body.ingresos.ventas.total).toBe(500000);
+    expect(res.body.ingresos.propinas.total).toBe(15000);
+    // egresos efectivo 50000
+    expect(res.body.egresos.total).toBe(50000);
+    // teórico efectivo = 100000 + 210000 - 50000 = 260000; contado 260000 => diferencia 0
+    expect(res.body.teorico.por_tipo.efectivo).toBe(260000);
+    expect(res.body.diferencia.por_tipo.efectivo).toBe(0);
+  });
+
+  it('404 si el arqueo no existe', async () => {
+    cajaModel.buscarPorId.mockResolvedValue(null);
+    const res = await request(app).get('/api/caja/999/arqueo').set('Authorization', ADMIN());
+    expect(res.status).toBe(404);
+  });
 });

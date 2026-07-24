@@ -18,4 +18,7 @@ router.get('/', ctrl.listar);
 // Movimientos: solo administrador y jefe de cocina.
 router.post('/movimientos', authorize('administrador', 'jefe_cocina'), ctrl.crearMovimiento);
 
+// Arqueo de una sesión: después de las rutas literales.
+router.get('/:id/arqueo', ctrl.arqueo);
+
 module.exports = router;

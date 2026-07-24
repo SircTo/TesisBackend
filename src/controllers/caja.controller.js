@@ -37,4 +37,9 @@ const cerrar = asyncHandler(async (req, res) => {
   res.json(arqueo);
 });
 
-module.exports = { abrir, actual, listar, crearMovimiento, cerrar };
+// GET /api/caja/:id/arqueo
+const arqueo = asyncHandler(async (req, res) => {
+  res.json(await cajaService.arqueo(Number(req.params.id)));
+});
+
+module.exports = { abrir, actual, listar, crearMovimiento, cerrar, arqueo };
