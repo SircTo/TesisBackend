@@ -120,4 +120,38 @@ async function registrarMovimiento({ tipo, tipoPago, monto, descripcion }, actor
   return mov;
 }
 
-module.exports = { abrir, actual, listar, registrarMovimiento, construirArqueo };
+async function arqueo(id) {
+  const sesion = await cajaModel.buscarPorId(id);
+  if (!sesion) throw new ApiError(404, 'Arqueo no encontrado.');
+  const [pagos, movs, conteo] = await Promise.all([
+    cajaModel.resumenPagos(id),
+    cajaModel.resumenMovimientos(id),
+    cajaModel.listarConteo(id),
+  ]);
+  return construirArqueo(sesion, pagos, movs, conteo);
+}
+
+async function cerrar({ conteo, observaciones }, actorId) {
+  const abierta = await cajaModel.buscarSesionAbierta();
+  if (!abierta) throw new ApiError(409, 'No hay una caja abierta para cerrar.');
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    for (const c of conteo) {
+      await cajaModel.crearConteo(
+        { sesionId: abierta.id, tipoPago: c.tipoPago, montoContado: c.montoContado },
+        exec
+      );
+    }
+    await cajaModel.cerrarSesion(
+      { id: abierta.id, cierreUsuarioId: actorId, observaciones },
+      exec
+    );
+  });
+  await trazabilidad.registrar({
+    usuarioId: actorId, accion: 'registrar', entidad: 'cajas_sesion', entidadId: abierta.id,
+    detalle: `Cerró la caja #${abierta.id}`,
+  });
+  return arqueo(abierta.id);
+}
+
+module.exports = { abrir, actual, listar, registrarMovimiento, cerrar, arqueo, construirArqueo };

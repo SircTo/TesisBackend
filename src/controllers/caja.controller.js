@@ -1,7 +1,7 @@
 'use strict';
 
 const cajaService = require('../services/caja.service');
-const { validarApertura, validarMovimiento } = require('../validators/caja.validator');
+const { validarApertura, validarMovimiento, validarCierre } = require('../validators/caja.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
 // POST /api/caja/apertura
@@ -30,4 +30,11 @@ const crearMovimiento = asyncHandler(async (req, res) => {
   res.status(201).json(mov);
 });
 
-module.exports = { abrir, actual, listar, crearMovimiento };
+// POST /api/caja/cierre
+const cerrar = asyncHandler(async (req, res) => {
+  const datos = validarCierre(req.body);
+  const arqueo = await cajaService.cerrar(datos, req.user.id);
+  res.json(arqueo);
+});
+
+module.exports = { abrir, actual, listar, crearMovimiento, cerrar };

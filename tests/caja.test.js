@@ -123,4 +123,63 @@ describe('/api/caja', () => {
       .send({ tipo: 'otro', monto: 5000 });
     expect(res.status).toBe(400);
   });
+
+  it('409 si no hay caja abierta al cerrar', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(null);
+    const res = await request(app)
+      .post('/api/caja/cierre')
+      .set('Authorization', ADMIN())
+      .send({ conteo: [{ tipo_pago: 'efectivo', monto_contado: 100000 }] });
+    expect(res.status).toBe(409);
+  });
+
+  it('200 cierra la caja, guarda el conteo y devuelve el arqueo con la diferencia', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta); // id 5, monto_inicial 100000
+    cajaModel.crearConteo.mockResolvedValue({});
+    cajaModel.cerrarSesion.mockResolvedValue({ ...sesionAbierta, estado: 'cerrada', cierre_usuario_id: 1, cierre_at: '2026-07-24T00:00:00Z' });
+    // Datos para el arqueo (arqueo() vuelve a leer por id):
+    cajaModel.buscarPorId.mockResolvedValue({ ...sesionAbierta, estado: 'cerrada', cierre_usuario_id: 1, cierre_at: '2026-07-24T00:00:00Z' });
+    cajaModel.resumenPagos.mockResolvedValue([
+      { tipo_pago: 'efectivo', ventas: 200000, propinas: 10000 },
+      { tipo_pago: 'tarjeta', ventas: 300000, propinas: 5000 },
+    ]);
+    cajaModel.resumenMovimientos.mockResolvedValue([
+      { tipo: 'gasto', tipo_pago: 'efectivo', total: 50000 },
+      { tipo: 'retiro', tipo_pago: 'efectivo', total: 20000 },
+    ]);
+    cajaModel.listarConteo.mockResolvedValue([
+      { tipo_pago: 'efectivo', monto_contado: 241000 },
+      { tipo_pago: 'tarjeta', monto_contado: 305000 },
+      { tipo_pago: 'transferencia', monto_contado: 0 },
+    ]);
+
+    const res = await request(app)
+      .post('/api/caja/cierre')
+      .set('Authorization', ADMIN())
+      .send({
+        conteo: [
+          { tipo_pago: 'efectivo', monto_contado: 241000 },
+          { tipo_pago: 'tarjeta', monto_contado: 305000 },
+          { tipo_pago: 'transferencia', monto_contado: 0 },
+        ],
+        observaciones: 'Turno noche',
+      });
+
+    expect(res.status).toBe(200);
+    // teórico efectivo = 100000 + 210000 - 70000 = 240000; contado 241000 => diferencia 1000
+    expect(res.body.teorico.por_tipo.efectivo).toBe(240000);
+    expect(res.body.contado.por_tipo.efectivo).toBe(241000);
+    expect(res.body.diferencia.por_tipo.efectivo).toBe(1000);
+    expect(res.body.diferencia.total).toBe(1000);
+    expect(cajaModel.crearConteo).toHaveBeenCalledTimes(3);
+    expect(cajaModel.cerrarSesion).toHaveBeenCalled();
+  });
+
+  it('400 si el conteo viene vacío', async () => {
+    const res = await request(app)
+      .post('/api/caja/cierre')
+      .set('Authorization', ADMIN())
+      .send({ conteo: [] });
+    expect(res.status).toBe(400);
+  });
 });

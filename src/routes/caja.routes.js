@@ -11,6 +11,7 @@ router.use(authenticate);
 
 // Apertura y consulta: cualquier rol autenticado.
 router.post('/apertura', ctrl.abrir);
+router.post('/cierre', ctrl.cerrar);
 router.get('/actual', ctrl.actual);
 router.get('/', ctrl.listar);
 
