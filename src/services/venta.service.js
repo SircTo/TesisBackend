@@ -7,6 +7,7 @@ const detalleModel = require('../models/comandaDetalle.model');
 const comandaModel = require('../models/comanda.model');
 const mesaModel = require('../models/mesa.model');
 const comandaService = require('./comanda.service');
+const cajaModel = require('../models/caja.model');
 const trazabilidad = require('../models/trazabilidad.model');
 const ApiError = require('../utils/apiError');
 
@@ -42,6 +43,11 @@ async function crear(datos, actorId) {
     throw new ApiError(409, 'Solo se puede cobrar una comanda entregada.');
   }
 
+  const cajaAbierta = await cajaModel.buscarSesionAbierta();
+  if (!cajaAbierta) {
+    throw new ApiError(409, 'Debe haber una caja abierta para cobrar.');
+  }
+
   // Totales calculados desde la comanda (no se confía en el cliente).
   const { resumen } = await comandaService.obtener(datos.comandaId);
   const sumaConsumo = datos.pagos.reduce((suma, p) => suma + p.monto, 0);
@@ -66,6 +72,7 @@ async function crear(datos, actorId) {
           descuentoTotal: resumen.descuento_tipo_cliente,
           propina,
           total,
+          cajaSesionId: cajaAbierta.id,
         },
         exec
       );

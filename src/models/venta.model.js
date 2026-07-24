@@ -2,15 +2,15 @@
 
 const { query } = require('../config/db');
 
-const CAMPOS = 'id, comanda_id, usuario_id, subtotal, descuento_total, propina, total, created_at';
+const CAMPOS = 'id, comanda_id, usuario_id, subtotal, descuento_total, propina, total, caja_sesion_id, created_at';
 
 // exec permite ejecutar dentro de una transacción.
-async function crear({ comandaId, usuarioId, subtotal, descuentoTotal, propina, total }, exec = query) {
+async function crear({ comandaId, usuarioId, subtotal, descuentoTotal, propina, total, cajaSesionId }, exec = query) {
   const { rows } = await exec(
-    `INSERT INTO ventas (comanda_id, usuario_id, subtotal, descuento_total, propina, total)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO ventas (comanda_id, usuario_id, subtotal, descuento_total, propina, total, caja_sesion_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING ${CAMPOS}`,
-    [comandaId, usuarioId, subtotal, descuentoTotal, propina, total]
+    [comandaId, usuarioId, subtotal, descuentoTotal, propina, total, cajaSesionId]
   );
   return rows[0];
 }

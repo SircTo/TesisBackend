@@ -14,11 +14,13 @@ jest.mock('../src/models/comanda.model');
 jest.mock('../src/models/comandaDetalle.model');
 jest.mock('../src/models/mesa.model');
 jest.mock('../src/models/trazabilidad.model');
+jest.mock('../src/models/caja.model');
 
 const ventaModel = require('../src/models/venta.model');
 const pagoModel = require('../src/models/pago.model');
 const comandaModel = require('../src/models/comanda.model');
 const detalleModel = require('../src/models/comandaDetalle.model');
+const cajaModel = require('../src/models/caja.model');
 
 const app = require('../src/app');
 const { tokenPara } = require('./helpers');
@@ -82,6 +84,7 @@ describe('/api/ventas', () => {
 
   it('400 si la suma de consumo de los pagos no coincide con el total de la comanda', async () => {
     comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 7, estado: 'abierta', monto_inicial: 0 });
     const res = await request(app)
       .post('/api/ventas')
       .set('Authorization', GARZON())
@@ -100,6 +103,7 @@ describe('/api/ventas', () => {
 
   it('201 registra la venta con pago simple (propina 0 por defecto)', async () => {
     comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 7, estado: 'abierta', monto_inicial: 0 });
     ventaModel.crear.mockResolvedValue({ id: 1, comanda_id: 1, subtotal: 2000, descuento_total: 0, propina: 0, total: 2000 });
     ventaModel.buscarPorId.mockResolvedValue({ id: 1, comanda_id: 1, subtotal: 2000, descuento_total: 0, propina: 0, total: 2000 });
     pagoModel.listarPorVenta.mockResolvedValue([{ id: 1, venta_id: 1, tipo_pago: 'efectivo', monto: 2000, propina: 0 }]);
@@ -114,6 +118,7 @@ describe('/api/ventas', () => {
 
   it('201 admite pago dividido entre tipos de pago (RF_20)', async () => {
     comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 7, estado: 'abierta', monto_inicial: 0 });
     ventaModel.crear.mockResolvedValue({ id: 2, comanda_id: 1, total: 2000, propina: 0 });
     ventaModel.buscarPorId.mockResolvedValue({ id: 2, comanda_id: 1, total: 2000, propina: 0 });
     pagoModel.listarPorVenta.mockResolvedValue([
@@ -130,6 +135,7 @@ describe('/api/ventas', () => {
 
   it('201 registra propina por pago y la suma como propina de la venta', async () => {
     comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 7, estado: 'abierta', monto_inicial: 0 });
     ventaModel.crear.mockResolvedValue({ id: 3, comanda_id: 1, total: 2500, propina: 500 });
     ventaModel.buscarPorId.mockResolvedValue({ id: 3, comanda_id: 1, total: 2500, propina: 500 });
     pagoModel.listarPorVenta.mockResolvedValue([{ id: 1, tipo_pago: 'efectivo', monto: 2000, propina: 500 }]);
@@ -140,7 +146,7 @@ describe('/api/ventas', () => {
     expect(res.status).toBe(201);
     // La venta debe crearse con propina 500 y total 2500 (2000 consumo + 500 propina).
     expect(ventaModel.crear).toHaveBeenCalledWith(
-      expect.objectContaining({ propina: 500, total: 2500 }),
+      expect.objectContaining({ propina: 500, total: 2500, cajaSesionId: 7 }),
       expect.any(Function)
     );
     // Cada pago se inserta con su propina.
@@ -152,7 +158,18 @@ describe('/api/ventas', () => {
 
   it('409 si la comanda ya fue cobrada', async () => {
     comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 7, estado: 'abierta', monto_inicial: 0 });
     ventaModel.crear.mockRejectedValue({ code: '23505' });
+    const res = await request(app)
+      .post('/api/ventas')
+      .set('Authorization', GARZON())
+      .send({ comanda_id: 1, pagos: [{ tipo_pago: 'efectivo', monto: 2000 }] });
+    expect(res.status).toBe(409);
+  });
+
+  it('409 si no hay una caja abierta al cobrar', async () => {
+    comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue(null);
     const res = await request(app)
       .post('/api/ventas')
       .set('Authorization', GARZON())
