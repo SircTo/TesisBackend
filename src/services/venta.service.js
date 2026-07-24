@@ -44,15 +44,15 @@ async function crear(datos, actorId) {
 
   // Totales calculados desde la comanda (no se confía en el cliente).
   const { resumen } = await comandaService.obtener(datos.comandaId);
-  const propina = datos.propina || 0;
-  const montoAPagar = resumen.total + propina;
-  const sumaPagos = datos.pagos.reduce((suma, p) => suma + p.monto, 0);
-  if (sumaPagos !== montoAPagar) {
+  const sumaConsumo = datos.pagos.reduce((suma, p) => suma + p.monto, 0);
+  if (sumaConsumo !== resumen.total) {
     throw new ApiError(
       400,
-      `El total de los pagos (${sumaPagos}) no coincide con el monto a pagar (${montoAPagar}).`
+      `El consumo pagado (${sumaConsumo}) no coincide con el total de la comanda (${resumen.total}).`
     );
   }
+  const propina = datos.pagos.reduce((suma, p) => suma + p.propina, 0);
+  const total = resumen.total + propina;
 
   let venta;
   try {
@@ -65,12 +65,15 @@ async function crear(datos, actorId) {
           subtotal: resumen.subtotal,
           descuentoTotal: resumen.descuento_tipo_cliente,
           propina,
-          total: resumen.total,
+          total,
         },
         exec
       );
       for (const pago of datos.pagos) {
-        await pagoModel.crear({ ventaId: v.id, tipoPago: pago.tipoPago, monto: pago.monto }, exec);
+        await pagoModel.crear(
+          { ventaId: v.id, tipoPago: pago.tipoPago, monto: pago.monto, propina: pago.propina },
+          exec
+        );
       }
       await comandaModel.cambiarEstado(datos.comandaId, 'pagada', exec);
       await mesaModel.cambiarEstado(comanda.mesa_id, 'libre', exec);
