@@ -1,0 +1,26 @@
+'use strict';
+
+const cajaService = require('../services/caja.service');
+const { validarApertura } = require('../validators/caja.validator');
+const asyncHandler = require('../utils/asyncHandler');
+
+// POST /api/caja/apertura
+const abrir = asyncHandler(async (req, res) => {
+  const datos = validarApertura(req.body);
+  const sesion = await cajaService.abrir(datos, req.user.id);
+  res.status(201).json(sesion);
+});
+
+// GET /api/caja/actual
+const actual = asyncHandler(async (req, res) => {
+  res.json(await cajaService.actual());
+});
+
+// GET /api/caja?page=1&pageSize=20
+const listar = asyncHandler(async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+  res.json(await cajaService.listar({ page, pageSize }));
+});
+
+module.exports = { abrir, actual, listar };

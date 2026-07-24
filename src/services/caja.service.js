@@ -1,0 +1,110 @@
+'use strict';
+
+const { withTransaction } = require('../config/db');
+const cajaModel = require('../models/caja.model');
+const trazabilidad = require('../models/trazabilidad.model');
+const ApiError = require('../utils/apiError');
+
+const UNIQUE_VIOLATION = '23505';
+const TIPOS = ['efectivo', 'tarjeta', 'transferencia'];
+const porTipoVacio = () => ({ efectivo: 0, tarjeta: 0, transferencia: 0 });
+
+// Arma la estructura de arqueo a partir de las filas agregadas de la BD.
+// conteoRows vacío => arqueo "corriente" (sin contado ni diferencia).
+function construirArqueo(sesion, pagosRows, movsRows, conteoRows) {
+  const ventas = porTipoVacio();
+  const propinas = porTipoVacio();
+  for (const r of pagosRows) {
+    ventas[r.tipo_pago] = Number(r.ventas);
+    propinas[r.tipo_pago] = Number(r.propinas);
+  }
+  const gastos = porTipoVacio();
+  const retiros = porTipoVacio();
+  for (const r of movsRows) {
+    const dest = r.tipo === 'gasto' ? gastos : retiros;
+    dest[r.tipo_pago] = Number(r.total);
+  }
+  const contado = porTipoVacio();
+  for (const c of conteoRows) contado[c.tipo_pago] = Number(c.monto_contado);
+
+  const ingresos = porTipoVacio();
+  const egresos = porTipoVacio();
+  const teorico = porTipoVacio();
+  const diferencia = porTipoVacio();
+  for (const t of TIPOS) {
+    ingresos[t] = ventas[t] + propinas[t];
+    egresos[t] = gastos[t] + retiros[t];
+    const inicial = t === 'efectivo' ? Number(sesion.monto_inicial) : 0;
+    teorico[t] = inicial + ingresos[t] - egresos[t];
+    diferencia[t] = contado[t] - teorico[t];
+  }
+  const sum = (o) => TIPOS.reduce((s, t) => s + o[t], 0);
+  const tieneConteo = conteoRows.length > 0;
+
+  return {
+    numero: sesion.id,
+    apertura: {
+      fecha: sesion.apertura_at,
+      responsable_id: sesion.apertura_usuario_id,
+      monto_inicial: Number(sesion.monto_inicial),
+    },
+    cierre: sesion.cierre_at
+      ? { fecha: sesion.cierre_at, responsable_id: sesion.cierre_usuario_id }
+      : null,
+    ingresos: {
+      total: sum(ingresos),
+      ventas: { total: sum(ventas), por_tipo: ventas },
+      propinas: { total: sum(propinas), por_tipo: propinas },
+      por_tipo: ingresos,
+    },
+    egresos: {
+      total: sum(egresos),
+      gastos: { total: sum(gastos), por_tipo: gastos },
+      retiros: { total: sum(retiros), por_tipo: retiros },
+      por_tipo: egresos,
+    },
+    teorico: { total: sum(teorico), por_tipo: teorico },
+    contado: tieneConteo ? { total: sum(contado), por_tipo: contado } : null,
+    diferencia: tieneConteo ? { total: sum(diferencia), por_tipo: diferencia } : null,
+    observaciones: sesion.observaciones || null,
+  };
+}
+
+async function abrir({ montoInicial }, actorId) {
+  const abierta = await cajaModel.buscarSesionAbierta();
+  if (abierta) throw new ApiError(409, 'Ya hay una caja abierta.');
+  let sesion;
+  try {
+    sesion = await cajaModel.crearSesion({ montoInicial, aperturaUsuarioId: actorId }, undefined);
+  } catch (err) {
+    if (err.code === UNIQUE_VIOLATION) throw new ApiError(409, 'Ya hay una caja abierta.');
+    throw err;
+  }
+  await trazabilidad.registrar({
+    usuarioId: actorId, accion: 'registrar', entidad: 'cajas_sesion', entidadId: sesion.id,
+    detalle: `Abrió la caja #${sesion.id} con monto inicial ${montoInicial}`,
+  });
+  return sesion;
+}
+
+async function actual() {
+  const abierta = await cajaModel.buscarSesionAbierta();
+  if (!abierta) return { sesion: null };
+  const [pagos, movs] = await Promise.all([
+    cajaModel.resumenPagos(abierta.id),
+    cajaModel.resumenMovimientos(abierta.id),
+  ]);
+  return { sesion: abierta, arqueo: construirArqueo(abierta, pagos, movs, []) };
+}
+
+async function listar({ page = 1, pageSize = 20 } = {}) {
+  const limit = pageSize;
+  const offset = (page - 1) * pageSize;
+  const [data, total] = await Promise.all([
+    cajaModel.listarSesiones({ limit, offset }),
+    cajaModel.contarSesiones(),
+  ]);
+  return { data, total, page, pageSize };
+}
+
+module.exports = { abrir, actual, listar, construirArqueo };
