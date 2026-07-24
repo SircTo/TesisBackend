@@ -30,3 +30,7 @@ tmp/
 # Worktrees de desarrollo aislado (sin punto: Jest excluye directorios ocultos
 # de sus patrones de test, así que .worktrees/ rompe el testMatch).
 /worktrees/
+
+# Scratch de desarrollo asistido dentro de un worktree (no aplica la regla de
+# arriba vista desde la raíz del propio worktree).
+/.superpowers/
