@@ -129,7 +129,13 @@ describe('/api/caja', () => {
     const res = await request(app)
       .post('/api/caja/cierre')
       .set('Authorization', ADMIN())
-      .send({ conteo: [{ tipo_pago: 'efectivo', monto_contado: 100000 }] });
+      .send({
+        conteo: [
+          { tipo_pago: 'efectivo', monto_contado: 100000 },
+          { tipo_pago: 'tarjeta', monto_contado: 0 },
+          { tipo_pago: 'transferencia', monto_contado: 0 },
+        ],
+      });
     expect(res.status).toBe(409);
   });
 
@@ -180,6 +186,15 @@ describe('/api/caja', () => {
       .post('/api/caja/cierre')
       .set('Authorization', ADMIN())
       .send({ conteo: [] });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 si el conteo no incluye los tres tipos de pago', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    const res = await request(app)
+      .post('/api/caja/cierre')
+      .set('Authorization', ADMIN())
+      .send({ conteo: [{ tipo_pago: 'efectivo', monto_contado: 241000 }] });
     expect(res.status).toBe(400);
   });
 

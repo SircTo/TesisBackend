@@ -33,6 +33,10 @@ function validarCierre(body = {}) {
     }
     return { tipoPago: c.tipo_pago, montoContado: c.monto_contado };
   });
+  const faltantes = TIPOS_PAGO.filter((t) => !vistos.has(t));
+  if (faltantes.length > 0) {
+    throw new ApiError(400, `Debe incluir el conteo de los tres tipos de pago: ${TIPOS_PAGO.join(', ')}.`);
+  }
   if (body.observaciones !== undefined && typeof body.observaciones !== 'string') {
     throw new ApiError(400, 'observaciones debe ser texto.');
   }
