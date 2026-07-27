@@ -20,5 +20,6 @@ router.post('/movimientos', authorize('administrador', 'jefe_cocina'), ctrl.crea
 
 // Arqueo de una sesión: después de las rutas literales.
 router.get('/:id/arqueo', ctrl.arqueo);
+router.get('/:id/movimientos', ctrl.listarMovimientos);
 
 module.exports = router;

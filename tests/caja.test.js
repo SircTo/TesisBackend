@@ -229,4 +229,21 @@ describe('/api/caja', () => {
     const res = await request(app).get('/api/caja/999/arqueo').set('Authorization', ADMIN());
     expect(res.status).toBe(404);
   });
+
+  it('200 devuelve los movimientos de una sesión', async () => {
+    cajaModel.buscarPorId.mockResolvedValue(sesionAbierta);
+    cajaModel.listarMovimientos.mockResolvedValue([
+      { id: 1, caja_sesion_id: 5, tipo: 'gasto', tipo_pago: 'efectivo', monto: 5000, descripcion: 'Verduras', usuario_id: 1, created_at: '2026-07-24T10:00:00Z' },
+    ]);
+    const res = await request(app).get('/api/caja/5/movimientos').set('Authorization', ADMIN());
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ tipo: 'gasto', monto: 5000 });
+  });
+
+  it('404 si la sesión no existe al listar movimientos', async () => {
+    cajaModel.buscarPorId.mockResolvedValue(null);
+    const res = await request(app).get('/api/caja/999/movimientos').set('Authorization', ADMIN());
+    expect(res.status).toBe(404);
+  });
 });

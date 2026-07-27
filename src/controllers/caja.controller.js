@@ -3,6 +3,8 @@
 const cajaService = require('../services/caja.service');
 const { validarApertura, validarMovimiento, validarCierre } = require('../validators/caja.validator');
 const asyncHandler = require('../utils/asyncHandler');
+const cajaModel = require('../models/caja.model');
+const ApiError = require('../utils/apiError');
 
 // POST /api/caja/apertura
 const abrir = asyncHandler(async (req, res) => {
@@ -42,4 +44,12 @@ const arqueo = asyncHandler(async (req, res) => {
   res.json(await cajaService.arqueo(Number(req.params.id)));
 });
 
-module.exports = { abrir, actual, listar, crearMovimiento, cerrar, arqueo };
+// GET /api/caja/:id/movimientos
+const listarMovimientos = asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const sesion = await cajaModel.buscarPorId(id);
+  if (!sesion) throw new ApiError(404, 'Sesión de caja no encontrada.');
+  res.json(await cajaModel.listarMovimientos(id));
+});
+
+module.exports = { abrir, actual, listar, crearMovimiento, cerrar, arqueo, listarMovimientos };
