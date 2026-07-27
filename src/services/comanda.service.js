@@ -7,6 +7,7 @@ const mesaModel = require('../models/mesa.model');
 const productoModel = require('../models/producto.model');
 const tipoClienteModel = require('../models/tipoCliente.model');
 const movimientoModel = require('../models/movimientoStock.model');
+const cajaModel = require('../models/caja.model');
 const avisoService = require('./avisoStock.service');
 const trazabilidad = require('../models/trazabilidad.model');
 const ApiError = require('../utils/apiError');
@@ -45,6 +46,11 @@ async function listar(filtros) {
 }
 
 async function crear(datos, actorId) {
+  const cajaAbierta = await cajaModel.buscarSesionAbierta();
+  if (!cajaAbierta) {
+    throw new ApiError(409, 'Debe haber una caja abierta para tomar pedidos.');
+  }
+
   const mesa = await mesaModel.buscarPorId(datos.mesaId);
   if (!mesa) throw new ApiError(404, 'La mesa indicada no existe.');
 

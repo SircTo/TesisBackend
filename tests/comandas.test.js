@@ -16,12 +16,14 @@ jest.mock('../src/models/tipoCliente.model');
 jest.mock('../src/models/movimientoStock.model');
 jest.mock('../src/models/avisoStock.model');
 jest.mock('../src/models/trazabilidad.model');
+jest.mock('../src/models/caja.model');
 
 const comandaModel = require('../src/models/comanda.model');
 const detalleModel = require('../src/models/comandaDetalle.model');
 const mesaModel = require('../src/models/mesa.model');
 const productoModel = require('../src/models/producto.model');
 const avisoModel = require('../src/models/avisoStock.model');
+const cajaModel = require('../src/models/caja.model');
 
 const app = require('../src/app');
 const { tokenPara } = require('./helpers');
@@ -49,6 +51,7 @@ describe('/api/comandas', () => {
   });
 
   it('201 el garzón crea una comanda', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 1, estado: 'abierta', monto_inicial: 0 });
     mesaModel.buscarPorId.mockResolvedValue({ id: 1, numero: 1, zona_id: 1, estado: 'libre' });
     comandaModel.crear.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
     comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
@@ -60,10 +63,18 @@ describe('/api/comandas', () => {
   });
 
   it('409 si la mesa ya tiene una comanda activa', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 1, estado: 'abierta', monto_inicial: 0 });
     mesaModel.buscarPorId.mockResolvedValue({ id: 1 });
     comandaModel.crear.mockRejectedValue({ code: '23505' });
     const res = await request(app).post('/api/comandas').set('Authorization', GARZON()).send({ mesa_id: 1 });
     expect(res.status).toBe(409);
+  });
+
+  it('409 si no hay una caja abierta al crear una comanda', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(null);
+    const res = await request(app).post('/api/comandas').set('Authorization', GARZON()).send({ mesa_id: 1 });
+    expect(res.status).toBe(409);
+    expect(mesaModel.buscarPorId).not.toHaveBeenCalled();
   });
 
   describe('items', () => {
