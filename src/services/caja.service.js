@@ -131,6 +131,12 @@ async function arqueo(id) {
   return construirArqueo(sesion, pagos, movs, conteo);
 }
 
+async function listarMovimientos(id) {
+  const sesion = await cajaModel.buscarPorId(id);
+  if (!sesion) throw new ApiError(404, 'Sesión de caja no encontrada.');
+  return cajaModel.listarMovimientos(id);
+}
+
 async function cerrar({ conteo, observaciones }, actorId) {
   const abierta = await cajaModel.buscarSesionAbierta();
   if (!abierta) throw new ApiError(409, 'No hay una caja abierta para cerrar.');
@@ -154,4 +160,6 @@ async function cerrar({ conteo, observaciones }, actorId) {
   return arqueo(abierta.id);
 }
 
-module.exports = { abrir, actual, listar, registrarMovimiento, cerrar, arqueo, construirArqueo };
+module.exports = {
+  abrir, actual, listar, registrarMovimiento, listarMovimientos, cerrar, arqueo, construirArqueo,
+};
