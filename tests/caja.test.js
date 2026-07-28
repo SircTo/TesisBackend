@@ -9,9 +9,11 @@ jest.mock('../src/config/db', () => ({
   testConnection: jest.fn(),
 }));
 jest.mock('../src/models/caja.model');
+jest.mock('../src/models/comanda.model');
 jest.mock('../src/models/trazabilidad.model');
 
 const cajaModel = require('../src/models/caja.model');
+const comandaModel = require('../src/models/comanda.model');
 const app = require('../src/app');
 const { tokenPara } = require('./helpers');
 
@@ -22,7 +24,12 @@ const JEFE = () => `Bearer ${tokenPara('jefe_cocina')}`;
 const sesionAbierta = { id: 5, estado: 'abierta', monto_inicial: 100000, apertura_usuario_id: 1, apertura_at: '2026-07-23T12:00:00Z', cierre_usuario_id: null, cierre_at: null, observaciones: null };
 
 describe('/api/caja', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Por defecto no hay comandas activas (sin cobrar) — los tests de cierre
+    // que sí quieren probar el bloqueo lo sobrescriben explícitamente.
+    comandaModel.contarActivas.mockResolvedValue(0);
+  });
 
   it('401 sin token', async () => {
     const res = await request(app).post('/api/caja/apertura').send({ monto_inicial: 100000 });
@@ -76,6 +83,18 @@ describe('/api/caja', () => {
     expect(res.body.data).toHaveLength(1);
   });
 
+  it('200 el jefe de cocina también puede ver el historial', async () => {
+    cajaModel.listarSesiones.mockResolvedValue([sesionAbierta]);
+    cajaModel.contarSesiones.mockResolvedValue(1);
+    const res = await request(app).get('/api/caja?page=1&pageSize=10').set('Authorization', JEFE());
+    expect(res.status).toBe(200);
+  });
+
+  it('403 un garzón no puede ver el historial de arqueos', async () => {
+    const res = await request(app).get('/api/caja?page=1&pageSize=10').set('Authorization', GARZON());
+    expect(res.status).toBe(403);
+  });
+
   it('403 un garzón no puede registrar movimientos', async () => {
     const res = await request(app)
       .post('/api/caja/movimientos')
@@ -122,6 +141,24 @@ describe('/api/caja', () => {
       .set('Authorization', ADMIN())
       .send({ tipo: 'otro', monto: 5000 });
     expect(res.status).toBe(400);
+  });
+
+  it('409 si hay comandas sin cobrar al cerrar', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    comandaModel.contarActivas.mockResolvedValue(2);
+    const res = await request(app)
+      .post('/api/caja/cierre')
+      .set('Authorization', ADMIN())
+      .send({
+        conteo: [
+          { tipo_pago: 'efectivo', monto_contado: 100000 },
+          { tipo_pago: 'tarjeta', monto_contado: 0 },
+          { tipo_pago: 'transferencia', monto_contado: 0 },
+        ],
+      });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain('2');
+    expect(cajaModel.cerrarSesion).not.toHaveBeenCalled();
   });
 
   it('409 si no hay caja abierta al cerrar', async () => {
@@ -228,6 +265,11 @@ describe('/api/caja', () => {
     cajaModel.buscarPorId.mockResolvedValue(null);
     const res = await request(app).get('/api/caja/999/arqueo').set('Authorization', ADMIN());
     expect(res.status).toBe(404);
+  });
+
+  it('403 un garzón no puede ver el detalle de un arqueo', async () => {
+    const res = await request(app).get('/api/caja/5/arqueo').set('Authorization', GARZON());
+    expect(res.status).toBe(403);
   });
 
   it('200 devuelve los movimientos de una sesión', async () => {

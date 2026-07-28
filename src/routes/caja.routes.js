@@ -9,17 +9,21 @@ const router = Router();
 
 router.use(authenticate);
 
-// Apertura y consulta: cualquier rol autenticado.
+// Apertura, cierre y consulta del estado actual: cualquier rol autenticado.
 router.post('/apertura', ctrl.abrir);
 router.post('/cierre', ctrl.cerrar);
 router.get('/actual', ctrl.actual);
-router.get('/', ctrl.listar);
+
+// Historial de sesiones (arqueos pasados): solo administrador y jefe de cocina.
+router.get('/', authorize('administrador', 'jefe_cocina'), ctrl.listar);
 
 // Movimientos: solo administrador y jefe de cocina.
 router.post('/movimientos', authorize('administrador', 'jefe_cocina'), ctrl.crearMovimiento);
 
-// Arqueo de una sesión: después de las rutas literales.
-router.get('/:id/arqueo', ctrl.arqueo);
+// Arqueo de una sesión: después de las rutas literales. Detalle de arqueo
+// restringido igual que el historial; la lista de movimientos de una sesión
+// (usada también en el resumen de la caja abierta) queda para cualquier rol.
+router.get('/:id/arqueo', authorize('administrador', 'jefe_cocina'), ctrl.arqueo);
 router.get('/:id/movimientos', ctrl.listarMovimientos);
 
 module.exports = router;

@@ -60,4 +60,13 @@ async function cambiarEstado(id, estado, exec = query) {
   return rows[0] || null;
 }
 
-module.exports = { crear, buscarPorId, listar, actualizar, cambiarEstado };
+// Cuenta comandas que aún no terminaron su ciclo (ni pagadas ni anuladas) —
+// es decir, con dinero pendiente de cobrar. Usado para bloquear el cierre de caja.
+async function contarActivas() {
+  const { rows } = await query(
+    `SELECT COUNT(*)::int AS total FROM comandas WHERE estado NOT IN ('pagada', 'anulada')`
+  );
+  return rows[0].total;
+}
+
+module.exports = { crear, buscarPorId, listar, actualizar, cambiarEstado, contarActivas };

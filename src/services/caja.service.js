@@ -2,6 +2,7 @@
 
 const { withTransaction } = require('../config/db');
 const cajaModel = require('../models/caja.model');
+const comandaModel = require('../models/comanda.model');
 const trazabilidad = require('../models/trazabilidad.model');
 const ApiError = require('../utils/apiError');
 
@@ -140,6 +141,15 @@ async function listarMovimientos(id) {
 async function cerrar({ conteo, observaciones }, actorId) {
   const abierta = await cajaModel.buscarSesionAbierta();
   if (!abierta) throw new ApiError(409, 'No hay una caja abierta para cerrar.');
+
+  const pendientes = await comandaModel.contarActivas();
+  if (pendientes > 0) {
+    throw new ApiError(
+      409,
+      `Hay ${pendientes} comanda(s) sin cobrar. Cóbralas o anúlalas antes de cerrar la caja.`
+    );
+  }
+
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
     for (const c of conteo) {
