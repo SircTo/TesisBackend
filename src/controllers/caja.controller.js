@@ -51,6 +51,7 @@ const listarMovimientos = asyncHandler(async (req, res) => {
 const obtenerAdjunto = asyncHandler(async (req, res) => {
   const adjunto = await cajaService.obtenerAdjuntoMovimiento(Number(req.params.id));
   res.set('Content-Type', adjunto.mime_type);
+  res.set('X-Content-Type-Options', 'nosniff');
   res.send(adjunto.datos);
 });
 
