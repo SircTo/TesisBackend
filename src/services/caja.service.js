@@ -90,12 +90,27 @@ async function abrir({ montoInicial }, actorId) {
 
 async function actual() {
   const abierta = await cajaModel.buscarSesionAbierta();
-  if (!abierta) return { sesion: null };
+  if (!abierta) return { sesion: null, ultimoCierre: await obtenerUltimoCierre() };
   const [pagos, movs] = await Promise.all([
     cajaModel.resumenPagos(abierta.id),
     cajaModel.resumenMovimientos(abierta.id),
   ]);
   return { sesion: abierta, arqueo: construirArqueo(abierta, pagos, movs, []) };
+}
+
+// Efectivo contado en el último cierre (para comparar al abrir la siguiente
+// sesión y decidir si abrir con el mismo monto u otro). null si nunca se ha
+// cerrado una caja.
+async function obtenerUltimoCierre() {
+  const [ultima] = await cajaModel.listarSesiones({ limit: 1, offset: 0 });
+  if (!ultima || ultima.estado !== 'cerrada') return null;
+  const conteo = await cajaModel.listarConteo(ultima.id);
+  const efectivo = conteo.find((c) => c.tipo_pago === 'efectivo');
+  return {
+    numero: ultima.id,
+    cierre_at: ultima.cierre_at,
+    monto_contado_efectivo: efectivo ? Number(efectivo.monto_contado) : null,
+  };
 }
 
 async function listar({ page = 1, pageSize = 20 } = {}) {

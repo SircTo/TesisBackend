@@ -56,11 +56,31 @@ describe('/api/caja', () => {
     expect(res.status).toBe(400);
   });
 
-  it('200 /actual devuelve sesion null cuando no hay caja abierta', async () => {
+  it('200 /actual devuelve sesion null y sin último cierre si nunca hubo una caja', async () => {
     cajaModel.buscarSesionAbierta.mockResolvedValue(null);
+    cajaModel.listarSesiones.mockResolvedValue([]);
     const res = await request(app).get('/api/caja/actual').set('Authorization', JEFE());
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ sesion: null });
+    expect(res.body).toEqual({ sesion: null, ultimoCierre: null });
+  });
+
+  it('200 /actual incluye el efectivo contado del último cierre cuando no hay caja abierta', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(null);
+    cajaModel.listarSesiones.mockResolvedValue([
+      { id: 4, estado: 'cerrada', cierre_at: '2026-08-01T22:00:00Z' },
+    ]);
+    cajaModel.listarConteo.mockResolvedValue([
+      { tipo_pago: 'efectivo', monto_contado: 150000 },
+      { tipo_pago: 'tarjeta', monto_contado: 0 },
+      { tipo_pago: 'transferencia', monto_contado: 0 },
+    ]);
+    const res = await request(app).get('/api/caja/actual').set('Authorization', JEFE());
+    expect(res.status).toBe(200);
+    expect(res.body.ultimoCierre).toEqual({
+      numero: 4,
+      cierre_at: '2026-08-01T22:00:00Z',
+      monto_contado_efectivo: 150000,
+    });
   });
 
   it('200 /actual devuelve la sesion abierta con su arqueo corriente', async () => {
