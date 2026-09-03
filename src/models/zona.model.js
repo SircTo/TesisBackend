@@ -24,8 +24,10 @@ async function crear({ nombre, descripcion, estado }) {
   return rows[0];
 }
 
-async function actualizar(id, { nombre, descripcion, estado }) {
-  const { rows } = await query(
+// exec permite usarlo dentro de una transacción (ver zona.service.actualizar,
+// que desactiva/activa en cascada las mesas de la zona junto con la zona misma).
+async function actualizar(id, { nombre, descripcion, estado }, exec = query) {
+  const { rows } = await exec(
     `UPDATE zonas SET
        nombre      = COALESCE($2, nombre),
        descripcion = COALESCE($3, descripcion),
