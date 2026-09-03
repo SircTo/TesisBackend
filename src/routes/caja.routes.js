@@ -3,6 +3,7 @@
 const { Router } = require('express');
 const { authenticate } = require('../middlewares/auth.middleware');
 const { authorize } = require('../middlewares/authorize.middleware');
+const { subirAdjunto } = require('../middlewares/upload.middleware');
 const ctrl = require('../controllers/caja.controller');
 
 const router = Router();
@@ -17,8 +18,10 @@ router.get('/actual', ctrl.actual);
 // Historial de sesiones (arqueos pasados): solo administrador y jefe de cocina.
 router.get('/', authorize('administrador', 'jefe_cocina'), ctrl.listar);
 
-// Movimientos: solo administrador y jefe de cocina.
-router.post('/movimientos', authorize('administrador', 'jefe_cocina'), ctrl.crearMovimiento);
+// Movimientos: solo administrador y jefe de cocina. subirAdjunto procesa el
+// multipart/form-data (incluye el archivo opcional "adjunto") antes de llegar
+// al controlador.
+router.post('/movimientos', authorize('administrador', 'jefe_cocina'), subirAdjunto, ctrl.crearMovimiento);
 
 // Arqueo de una sesión: después de las rutas literales. Detalle de arqueo
 // restringido igual que el historial; la lista de movimientos de una sesión

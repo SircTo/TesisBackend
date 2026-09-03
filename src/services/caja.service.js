@@ -123,11 +123,11 @@ async function listar({ page = 1, pageSize = 20 } = {}) {
   return { data, total, page, pageSize };
 }
 
-async function registrarMovimiento({ tipo, tipoPago, monto, descripcion }, actorId) {
+async function registrarMovimiento({ tipo, tipoPago, monto, descripcion, adjunto }, actorId) {
   const abierta = await cajaModel.buscarSesionAbierta();
   if (!abierta) throw new ApiError(409, 'No hay una caja abierta.');
   const mov = await cajaModel.crearMovimiento({
-    sesionId: abierta.id, tipo, tipoPago, monto, descripcion, usuarioId: actorId,
+    sesionId: abierta.id, tipo, tipoPago, monto, descripcion, usuarioId: actorId, adjunto,
   });
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'registrar', entidad: 'caja_movimientos', entidadId: mov.id,

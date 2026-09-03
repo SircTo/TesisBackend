@@ -25,7 +25,7 @@ const listar = asyncHandler(async (req, res) => {
 
 // POST /api/caja/movimientos
 const crearMovimiento = asyncHandler(async (req, res) => {
-  const datos = validarMovimiento(req.body);
+  const datos = validarMovimiento(req.body, req.file);
   const mov = await cajaService.registrarMovimiento(datos, req.user.id);
   res.status(201).json(mov);
 });

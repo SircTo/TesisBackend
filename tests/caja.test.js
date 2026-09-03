@@ -146,6 +146,83 @@ describe('/api/caja', () => {
     expect(res.status).toBe(201);
   });
 
+  it('201 admin registra un gasto con boleta adjunta', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    cajaModel.crearMovimiento.mockResolvedValue({
+      id: 3, caja_sesion_id: 5, tipo: 'gasto', tipo_pago: 'efectivo', monto: 5000,
+      descripcion: 'Verduras', usuario_id: 1, created_at: '2026-09-02T10:00:00Z', tiene_adjunto: true,
+    });
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'gasto')
+      .field('monto', '5000')
+      .field('descripcion', 'Verduras')
+      .attach('adjunto', Buffer.from('imagen-de-prueba'), { filename: 'boleta.jpg', contentType: 'image/jpeg' });
+    expect(res.status).toBe(201);
+    expect(res.body.tiene_adjunto).toBe(true);
+    expect(cajaModel.crearMovimiento).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sesionId: 5, tipo: 'gasto', tipoPago: 'efectivo', monto: 5000, descripcion: 'Verduras', usuarioId: 1,
+        adjunto: expect.objectContaining({ mimetype: 'image/jpeg' }),
+      })
+    );
+  });
+
+  it('201 admin registra un gasto sin adjunto (sigue siendo opcional)', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    cajaModel.crearMovimiento.mockResolvedValue({
+      id: 4, caja_sesion_id: 5, tipo: 'gasto', tipo_pago: 'efectivo', monto: 3000,
+      descripcion: null, usuario_id: 1, created_at: '2026-09-02T10:00:00Z', tiene_adjunto: false,
+    });
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'gasto')
+      .field('monto', '3000');
+    expect(res.status).toBe(201);
+    expect(cajaModel.crearMovimiento).toHaveBeenCalledWith(
+      expect.objectContaining({ adjunto: undefined })
+    );
+  });
+
+  it('400 si se adjunta una boleta a un retiro', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'retiro')
+      .field('monto', '20000')
+      .attach('adjunto', Buffer.from('imagen-de-prueba'), { filename: 'boleta.jpg', contentType: 'image/jpeg' });
+    expect(res.status).toBe(400);
+    expect(cajaModel.crearMovimiento).not.toHaveBeenCalled();
+  });
+
+  it('400 si el adjunto no es una imagen permitida', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'gasto')
+      .field('monto', '5000')
+      .attach('adjunto', Buffer.from('no es una imagen'), { filename: 'boleta.pdf', contentType: 'application/pdf' });
+    expect(res.status).toBe(400);
+    expect(cajaModel.crearMovimiento).not.toHaveBeenCalled();
+  });
+
+  it('400 si el adjunto supera el tamaño máximo', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    const grande = Buffer.alloc(6 * 1024 * 1024); // 6MB > límite de 5MB
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'gasto')
+      .field('monto', '5000')
+      .attach('adjunto', grande, { filename: 'boleta.jpg', contentType: 'image/jpeg' });
+    expect(res.status).toBe(400);
+    expect(cajaModel.crearMovimiento).not.toHaveBeenCalled();
+  });
+
   it('409 si no hay caja abierta al registrar un movimiento', async () => {
     cajaModel.buscarSesionAbierta.mockResolvedValue(null);
     const res = await request(app)

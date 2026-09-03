@@ -43,7 +43,7 @@ function validarCierre(body = {}) {
   return { conteo, observaciones: body.observaciones };
 }
 
-function validarMovimiento(body = {}) {
+function validarMovimiento(body = {}, archivo) {
   if (!TIPOS_MOV.includes(body.tipo)) {
     throw new ApiError(400, `tipo debe ser uno de: ${TIPOS_MOV.join(', ')}.`);
   }
@@ -51,13 +51,18 @@ function validarMovimiento(body = {}) {
   if (!TIPOS_PAGO.includes(tipoPago)) {
     throw new ApiError(400, `tipo_pago debe ser uno de: ${TIPOS_PAGO.join(', ')}.`);
   }
-  if (!esEnteroPositivo(body.monto)) {
+  // multipart/form-data manda los campos como texto; JSON ya los manda como número.
+  const monto = typeof body.monto === 'string' ? Number(body.monto) : body.monto;
+  if (!esEnteroPositivo(monto)) {
     throw new ApiError(400, 'El monto debe ser un entero positivo.');
   }
   if (body.descripcion !== undefined && typeof body.descripcion !== 'string') {
     throw new ApiError(400, 'descripcion debe ser texto.');
   }
-  return { tipo: body.tipo, tipoPago, monto: body.monto, descripcion: body.descripcion };
+  if (archivo && body.tipo !== 'gasto') {
+    throw new ApiError(400, 'Solo un gasto puede llevar un comprobante adjunto.');
+  }
+  return { tipo: body.tipo, tipoPago, monto, descripcion: body.descripcion, adjunto: archivo };
 }
 
 module.exports = { validarApertura, validarCierre, validarMovimiento };

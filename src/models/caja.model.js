@@ -71,12 +71,19 @@ async function listarConteo(sesionId) {
   return rows;
 }
 
-async function crearMovimiento({ sesionId, tipo, tipoPago, monto, descripcion, usuarioId }, exec = query) {
+async function crearMovimiento({ sesionId, tipo, tipoPago, monto, descripcion, usuarioId, adjunto }, exec = query) {
   const { rows } = await exec(
-    `INSERT INTO caja_movimientos (caja_sesion_id, tipo, tipo_pago, monto, descripcion, usuario_id)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING id, caja_sesion_id, tipo, tipo_pago, monto, descripcion, usuario_id, created_at`,
-    [sesionId, tipo, tipoPago, monto, descripcion || null, usuarioId]
+    `INSERT INTO caja_movimientos
+       (caja_sesion_id, tipo, tipo_pago, monto, descripcion, usuario_id, adjunto_datos, adjunto_mime_type, adjunto_tamano_bytes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING id, caja_sesion_id, tipo, tipo_pago, monto, descripcion, usuario_id, created_at,
+               (adjunto_datos IS NOT NULL) AS tiene_adjunto`,
+    [
+      sesionId, tipo, tipoPago, monto, descripcion || null, usuarioId,
+      adjunto ? adjunto.buffer : null,
+      adjunto ? adjunto.mimetype : null,
+      adjunto ? adjunto.size : null,
+    ]
   );
   return rows[0];
 }
