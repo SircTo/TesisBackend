@@ -1,0 +1,18 @@
+# Solo para desarrollo local: levanta un Postgres propio en Docker para no
+# depender de una base externa (Neon) ni de tener Postgres instalado nativo.
+# No se usa en producción (ver docker-compose.yml, pensado para Coolify).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+volumes:
+  db_data:
