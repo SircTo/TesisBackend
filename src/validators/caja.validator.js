@@ -62,6 +62,9 @@ function validarMovimiento(body = {}, archivo) {
   if (archivo && body.tipo !== 'gasto') {
     throw new ApiError(400, 'Solo un gasto puede llevar un comprobante adjunto.');
   }
+  if (archivo && !archivo.size) {
+    throw new ApiError(400, 'El adjunto está vacío.');
+  }
   return { tipo: body.tipo, tipoPago, monto, descripcion: body.descripcion, adjunto: archivo };
 }
 

@@ -223,6 +223,29 @@ describe('/api/caja', () => {
     expect(cajaModel.crearMovimiento).not.toHaveBeenCalled();
   });
 
+  it('400 si el adjunto está vacío', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'gasto')
+      .field('monto', '5000')
+      .attach('adjunto', Buffer.alloc(0), { filename: 'vacia.jpg', contentType: 'image/jpeg' });
+    expect(res.status).toBe(400);
+    expect(cajaModel.crearMovimiento).not.toHaveBeenCalled();
+  });
+
+  it('400 si el archivo se envía en un campo distinto de "adjunto"', async () => {
+    cajaModel.buscarSesionAbierta.mockResolvedValue(sesionAbierta);
+    const res = await request(app)
+      .post('/api/caja/movimientos')
+      .set('Authorization', ADMIN())
+      .field('tipo', 'gasto')
+      .field('monto', '5000')
+      .attach('boleta', Buffer.from('imagen'), { filename: 'x.jpg', contentType: 'image/jpeg' });
+    expect(res.status).toBe(400);
+  });
+
   it('409 si no hay caja abierta al registrar un movimiento', async () => {
     cajaModel.buscarSesionAbierta.mockResolvedValue(null);
     const res = await request(app)

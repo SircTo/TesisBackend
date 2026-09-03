@@ -25,8 +25,11 @@ const multerUpload = multer({
 function subirAdjunto(req, res, next) {
   multerUpload(req, res, (err) => {
     if (!err) return next();
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      return next(new ApiError(400, `El adjunto no puede superar los ${TAMANO_MAXIMO_BYTES / (1024 * 1024)}MB.`));
+    if (err instanceof multer.MulterError) {
+      const mensaje = err.code === 'LIMIT_FILE_SIZE'
+        ? `El adjunto no puede superar los ${TAMANO_MAXIMO_BYTES / (1024 * 1024)}MB.`
+        : 'El adjunto enviado no es válido.';
+      return next(new ApiError(400, mensaje));
     }
     next(err); // ya es un ApiError (del fileFilter) u otro error real
   });
