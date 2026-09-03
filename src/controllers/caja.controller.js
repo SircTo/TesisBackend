@@ -47,4 +47,13 @@ const listarMovimientos = asyncHandler(async (req, res) => {
   res.json(await cajaService.listarMovimientos(Number(req.params.id)));
 });
 
-module.exports = { abrir, actual, listar, crearMovimiento, cerrar, arqueo, listarMovimientos };
+// GET /api/caja/movimientos/:id/adjunto
+const obtenerAdjunto = asyncHandler(async (req, res) => {
+  const adjunto = await cajaService.obtenerAdjuntoMovimiento(Number(req.params.id));
+  res.set('Content-Type', adjunto.mime_type);
+  res.send(adjunto.datos);
+});
+
+module.exports = {
+  abrir, actual, listar, crearMovimiento, cerrar, arqueo, listarMovimientos, obtenerAdjunto,
+};

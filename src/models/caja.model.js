@@ -90,7 +90,8 @@ async function crearMovimiento({ sesionId, tipo, tipoPago, monto, descripcion, u
 
 async function listarMovimientos(sesionId) {
   const { rows } = await query(
-    `SELECT id, caja_sesion_id, tipo, tipo_pago, monto, descripcion, usuario_id, created_at
+    `SELECT id, caja_sesion_id, tipo, tipo_pago, monto, descripcion, usuario_id, created_at,
+            (adjunto_datos IS NOT NULL) AS tiene_adjunto
        FROM caja_movimientos WHERE caja_sesion_id = $1 ORDER BY id`,
     [sesionId]
   );
@@ -124,6 +125,18 @@ async function resumenMovimientos(sesionId) {
   return rows;
 }
 
+// Trae el adjunto de un movimiento puntual (para el endpoint de descarga).
+// null si el movimiento no existe o no tiene adjunto.
+async function buscarAdjunto(movimientoId) {
+  const { rows } = await query(
+    `SELECT adjunto_datos AS datos, adjunto_mime_type AS mime_type
+       FROM caja_movimientos
+      WHERE id = $1 AND adjunto_datos IS NOT NULL`,
+    [movimientoId]
+  );
+  return rows[0] || null;
+}
+
 module.exports = {
   crearSesion,
   buscarSesionAbierta,
@@ -137,4 +150,5 @@ module.exports = {
   listarMovimientos,
   resumenPagos,
   resumenMovimientos,
+  buscarAdjunto,
 };

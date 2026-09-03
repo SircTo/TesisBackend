@@ -385,4 +385,33 @@ describe('/api/caja', () => {
     const res = await request(app).get('/api/caja/999/movimientos').set('Authorization', ADMIN());
     expect(res.status).toBe(404);
   });
+
+  it('200 el listado de movimientos indica si tienen adjunto', async () => {
+    cajaModel.buscarPorId.mockResolvedValue(sesionAbierta);
+    cajaModel.listarMovimientos.mockResolvedValue([
+      { id: 1, caja_sesion_id: 5, tipo: 'gasto', tipo_pago: 'efectivo', monto: 5000, descripcion: 'Verduras', usuario_id: 1, created_at: '2026-09-02T10:00:00Z', tiene_adjunto: true },
+    ]);
+    const res = await request(app).get('/api/caja/5/movimientos').set('Authorization', ADMIN());
+    expect(res.status).toBe(200);
+    expect(res.body[0].tiene_adjunto).toBe(true);
+  });
+
+  it('200 devuelve el adjunto de un movimiento con el content-type correcto', async () => {
+    cajaModel.buscarAdjunto.mockResolvedValue({ datos: Buffer.from('imagen'), mime_type: 'image/jpeg' });
+    const res = await request(app).get('/api/caja/movimientos/1/adjunto').set('Authorization', ADMIN());
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/jpeg');
+  });
+
+  it('200 un garzón también puede ver el adjunto (mismo acceso que los movimientos)', async () => {
+    cajaModel.buscarAdjunto.mockResolvedValue({ datos: Buffer.from('imagen'), mime_type: 'image/png' });
+    const res = await request(app).get('/api/caja/movimientos/1/adjunto').set('Authorization', GARZON());
+    expect(res.status).toBe(200);
+  });
+
+  it('404 si el movimiento no tiene adjunto', async () => {
+    cajaModel.buscarAdjunto.mockResolvedValue(null);
+    const res = await request(app).get('/api/caja/movimientos/1/adjunto').set('Authorization', ADMIN());
+    expect(res.status).toBe(404);
+  });
 });

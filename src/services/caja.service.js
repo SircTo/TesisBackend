@@ -153,6 +153,12 @@ async function listarMovimientos(id) {
   return cajaModel.listarMovimientos(id);
 }
 
+async function obtenerAdjuntoMovimiento(movimientoId) {
+  const adjunto = await cajaModel.buscarAdjunto(movimientoId);
+  if (!adjunto) throw new ApiError(404, 'Este movimiento no tiene un comprobante adjunto.');
+  return adjunto;
+}
+
 async function cerrar({ conteo, observaciones }, actorId) {
   const abierta = await cajaModel.buscarSesionAbierta();
   if (!abierta) throw new ApiError(409, 'No hay una caja abierta para cerrar.');
@@ -187,4 +193,5 @@ async function cerrar({ conteo, observaciones }, actorId) {
 
 module.exports = {
   abrir, actual, listar, registrarMovimiento, listarMovimientos, cerrar, arqueo, construirArqueo,
+  obtenerAdjuntoMovimiento,
 };

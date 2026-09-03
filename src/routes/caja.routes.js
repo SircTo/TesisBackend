@@ -23,6 +23,10 @@ router.get('/', authorize('administrador', 'jefe_cocina'), ctrl.listar);
 // al controlador.
 router.post('/movimientos', authorize('administrador', 'jefe_cocina'), subirAdjunto, ctrl.crearMovimiento);
 
+// GET /api/caja/movimientos/:id/adjunto — mismo acceso que ver el detalle de
+// movimientos (cualquier rol autenticado, sin authorize extra).
+router.get('/movimientos/:id/adjunto', ctrl.obtenerAdjunto);
+
 // Arqueo de una sesión: después de las rutas literales. Detalle de arqueo
 // restringido igual que el historial; la lista de movimientos de una sesión
 // (usada también en el resumen de la caja abierta) queda para cualquier rol.
