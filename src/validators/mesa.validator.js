@@ -41,6 +41,12 @@ function validarActualizar(body = {}) {
     }
     cambios.estado = body.estado;
   }
+  if (body.activa !== undefined) {
+    if (typeof body.activa !== 'boolean') {
+      throw new ApiError(400, 'El campo activa debe ser un booleano.');
+    }
+    cambios.activa = body.activa;
+  }
   if (Object.keys(cambios).length === 0) {
     throw new ApiError(400, 'No se enviaron cambios para actualizar.');
   }

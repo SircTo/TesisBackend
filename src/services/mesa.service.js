@@ -45,12 +45,22 @@ async function crear(datos, actorId) {
 }
 
 async function actualizar(id, cambios, actorId) {
-  await obtener(id); // 404 si no existe
+  const mesa = await obtener(id); // 404 si no existe
   if (cambios.zonaId !== undefined) await asegurarZonaExiste(cambios.zonaId);
 
-  let mesa;
+  if (cambios.activa === false && mesa.estado !== 'libre') {
+    throw new ApiError(409, `No se puede desactivar la mesa ${mesa.numero}: está ${mesa.estado}.`);
+  }
+  if (cambios.activa === true) {
+    const zona = await zonaModel.buscarPorId(mesa.zona_id);
+    if (zona && zona.estado !== 'activo') {
+      throw new ApiError(409, `No se puede activar la mesa ${mesa.numero}: activa primero la zona.`);
+    }
+  }
+
+  let mesaActualizada;
   try {
-    mesa = await mesaModel.actualizar(id, cambios);
+    mesaActualizada = await mesaModel.actualizar(id, cambios);
   } catch (err) {
     if (err.code === UNIQUE_VIOLATION) {
       throw new ApiError(409, 'Ya existe una mesa con ese número en la zona.');
@@ -62,9 +72,9 @@ async function actualizar(id, cambios, actorId) {
     accion: 'modificar',
     entidad: 'mesas',
     entidadId: id,
-    detalle: `Modificó la mesa ${mesa.numero} (zona ${mesa.zona_id})`,
+    detalle: `Modificó la mesa ${mesaActualizada.numero} (zona ${mesaActualizada.zona_id})`,
   });
-  return mesa;
+  return mesaActualizada;
 }
 
 module.exports = { listar, obtener, crear, actualizar };

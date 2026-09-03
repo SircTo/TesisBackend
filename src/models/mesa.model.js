@@ -2,7 +2,7 @@
 
 const { query } = require('../config/db');
 
-const CAMPOS = 'id, numero, zona_id, estado';
+const CAMPOS = 'id, numero, zona_id, estado, activa';
 
 /**
  * Lista mesas; si se entrega zonaId, filtra por esa zona.
@@ -34,15 +34,16 @@ async function crear({ numero, zonaId, estado }) {
   return rows[0];
 }
 
-async function actualizar(id, { numero, zonaId, estado }) {
+async function actualizar(id, { numero, zonaId, estado, activa }) {
   const { rows } = await query(
     `UPDATE mesas SET
        numero  = COALESCE($2, numero),
        zona_id = COALESCE($3, zona_id),
-       estado  = COALESCE($4, estado)
+       estado  = COALESCE($4, estado),
+       activa  = COALESCE($5, activa)
      WHERE id = $1
      RETURNING ${CAMPOS}`,
-    [id, numero || null, zonaId || null, estado || null]
+    [id, numero || null, zonaId || null, estado || null, activa ?? null]
   );
   return rows[0] || null;
 }
@@ -56,4 +57,30 @@ async function cambiarEstado(id, estado, exec = query) {
   return rows[0] || null;
 }
 
-module.exports = { listar, buscarPorId, crear, actualizar, cambiarEstado };
+// Desactiva/activa todas las mesas de una zona (cascada al cambiar el estado
+// de la zona). exec permite usarlo dentro de la misma transacción que actualiza la zona.
+async function desactivarTodasDeZona(zonaId, exec = query) {
+  const { rows } = await exec(
+    `UPDATE mesas SET activa = false WHERE zona_id = $1 RETURNING ${CAMPOS}`,
+    [zonaId]
+  );
+  return rows;
+}
+
+async function activarTodasDeZona(zonaId, exec = query) {
+  const { rows } = await exec(
+    `UPDATE mesas SET activa = true WHERE zona_id = $1 RETURNING ${CAMPOS}`,
+    [zonaId]
+  );
+  return rows;
+}
+
+module.exports = {
+  listar,
+  buscarPorId,
+  crear,
+  actualizar,
+  cambiarEstado,
+  desactivarTodasDeZona,
+  activarTodasDeZona,
+};

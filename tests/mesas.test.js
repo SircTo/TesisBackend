@@ -59,4 +59,57 @@ describe('/api/mesas', () => {
       .send({ numero: 1, zona_id: 1 });
     expect(res.status).toBe(409);
   });
+
+  it('409 no se puede desactivar una mesa ocupada', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({ id: 1, numero: 3, zona_id: 1, estado: 'ocupada', activa: true });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ activa: false });
+    expect(res.status).toBe(409);
+    expect(mesaModel.actualizar).not.toHaveBeenCalled();
+  });
+
+  it('200 desactiva una mesa libre', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({ id: 1, numero: 3, zona_id: 1, estado: 'libre', activa: true });
+    mesaModel.actualizar.mockResolvedValue({ id: 1, numero: 3, zona_id: 1, estado: 'libre', activa: false });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ activa: false });
+    expect(res.status).toBe(200);
+    expect(res.body.activa).toBe(false);
+  });
+
+  it('409 no se puede activar una mesa si su zona está inactiva', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({ id: 1, numero: 3, zona_id: 2, estado: 'libre', activa: false });
+    zonaModel.buscarPorId.mockResolvedValue({ id: 2, nombre: 'Terraza', estado: 'inactivo' });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ activa: true });
+    expect(res.status).toBe(409);
+    expect(mesaModel.actualizar).not.toHaveBeenCalled();
+  });
+
+  it('200 activa una mesa cuando su zona está activa', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({ id: 1, numero: 3, zona_id: 2, estado: 'libre', activa: false });
+    zonaModel.buscarPorId.mockResolvedValue({ id: 2, nombre: 'Terraza', estado: 'activo' });
+    mesaModel.actualizar.mockResolvedValue({ id: 1, numero: 3, zona_id: 2, estado: 'libre', activa: true });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ activa: true });
+    expect(res.status).toBe(200);
+    expect(res.body.activa).toBe(true);
+  });
+
+  it('400 si activa no es booleano', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({ id: 1, numero: 3, zona_id: 1, estado: 'libre', activa: true });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ activa: 'si' });
+    expect(res.status).toBe(400);
+  });
 });
