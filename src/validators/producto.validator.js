@@ -119,7 +119,7 @@ function validarFiltros(query = {}) {
   return f;
 }
 
-// Revisión de inventario: lista de { producto_id, stock_real }.
+// Revisión de inventario: lista de { producto_id, stock_real, observacion? }.
 function validarRevision(body = {}) {
   if (!Array.isArray(body.items) || body.items.length === 0) {
     throw new ApiError(400, 'Debe incluir al menos un producto en la revisión.');
@@ -132,7 +132,11 @@ function validarRevision(body = {}) {
     if (!esEnteroNoNegativo(it.stock_real)) {
       throw new ApiError(400, `stock_real del ítem ${i + 1} debe ser un entero mayor o igual a 0.`);
     }
-    return { productoId: it.producto_id, stockReal: it.stock_real };
+    if (it.observacion !== undefined && typeof it.observacion !== 'string') {
+      throw new ApiError(400, `observacion del ítem ${i + 1} debe ser texto.`);
+    }
+    const observacion = typeof it.observacion === 'string' ? it.observacion.trim() : undefined;
+    return { productoId: it.producto_id, stockReal: it.stock_real, observacion: observacion || undefined };
   });
   return items;
 }

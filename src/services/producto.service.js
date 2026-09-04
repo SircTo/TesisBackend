@@ -123,8 +123,9 @@ async function revisarInventario(items, actorId) {
       if (delta === 0) continue; // stock correcto: sin cambios
       const actualizado = await productoModel.ajustarStock(it.productoId, delta, exec);
       if (!actualizado) throw new ApiError(400, `El stock corregido de "${producto.nombre}" no puede ser negativo.`);
+      const motivo = it.observacion ? `Revisión de inventario: ${it.observacion}` : 'Revisión de inventario';
       await movimientoModel.registrar(
-        { productoId: it.productoId, usuarioId: actorId, tipo: 'ajuste', cantidad: delta, motivo: 'Revisión de inventario' },
+        { productoId: it.productoId, usuarioId: actorId, tipo: 'ajuste', cantidad: delta, motivo },
         exec
       );
       afectados.push(actualizado);

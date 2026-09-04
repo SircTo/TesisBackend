@@ -132,6 +132,36 @@ describe('/api/productos', () => {
       expect(res.body.corregidos).toBe(1);
     });
 
+    it('200 incluye la observación del usuario en el motivo del movimiento', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', stock: 8, stock_minimo: 2 });
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, nombre: 'Café', stock: 5, stock_minimo: 2 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/productos/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ producto_id: 1, stock_real: 5, observacion: 'Se rompieron 3 unidades' }] });
+      expect(res.status).toBe(200);
+      expect(movimientoModel.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({ motivo: 'Revisión de inventario: Se rompieron 3 unidades' }),
+        expect.any(Function)
+      );
+    });
+
+    it('200 sin observación deja el motivo genérico de siempre', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', stock: 8, stock_minimo: 2 });
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, nombre: 'Café', stock: 5, stock_minimo: 2 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/productos/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ producto_id: 1, stock_real: 5 }] });
+      expect(res.status).toBe(200);
+      expect(movimientoModel.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({ motivo: 'Revisión de inventario' }),
+        expect.any(Function)
+      );
+    });
+
     it('200 sin cambios cuando el stock coincide', async () => {
       productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', stock: 8, stock_minimo: 2 });
       const res = await request(app)
