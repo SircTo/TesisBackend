@@ -9,7 +9,7 @@ const CAMPOS = 'id, nombre, unidad_medida, stock, stock_minimo, estado, created_
 // con ellas con normalidad (igual que ya se hace con NUMERIC en otras partes, ej.
 // descuento_porcentaje en comanda.service.js).
 function mapear(row) {
-  if (!row) return row;
+  if (!row) return null;
   return { ...row, stock: Number(row.stock), stock_minimo: Number(row.stock_minimo) };
 }
 

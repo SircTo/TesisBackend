@@ -10,6 +10,7 @@ const avisoModel = require('../models/avisoStockMateriaPrima.model');
  * Es best-effort: un fallo aquí se loguea pero no interrumpe la operación de stock.
  */
 async function evaluar(materiaPrima) {
+  if (!materiaPrima) return;
   try {
     const bajoMinimo = materiaPrima.stock <= materiaPrima.stock_minimo;
     const pendiente = await avisoModel.buscarPendiente(materiaPrima.id);
