@@ -18,6 +18,7 @@ router.use('/mesas', require('./mesa.routes'));
 router.use('/categorias', require('./categoria.routes'));
 router.use('/productos', require('./producto.routes'));
 router.use('/avisos-stock', require('./avisoStock.routes'));
+router.use('/avisos-stock-materia-prima', require('./avisoStockMateriaPrima.routes'));
 router.use('/tipos-cliente', require('./tipoCliente.routes'));
 router.use('/comandas', require('./comanda.routes'));
 router.use('/ventas', require('./venta.routes'));
