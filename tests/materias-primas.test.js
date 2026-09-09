@@ -121,6 +121,22 @@ describe('/api/materias-primas', () => {
         .send({ cantidad: 5 });
       expect(res.status).toBe(404);
     });
+
+    it('400 si el motivo del ajuste supera los 255 caracteres', async () => {
+      const res = await request(app)
+        .post('/api/materias-primas/1/stock')
+        .set('Authorization', COCINA())
+        .send({ cantidad: 5, motivo: 'x'.repeat(256) });
+      expect(res.status).toBe(400);
+    });
+
+    it('400 si la cantidad redondeada a 3 decimales queda en 0', async () => {
+      const res = await request(app)
+        .post('/api/materias-primas/1/stock')
+        .set('Authorization', COCINA())
+        .send({ cantidad: 0.0001 });
+      expect(res.status).toBe(400);
+    });
   });
 
   describe('GET /:id/movimientos (historial de stock, paginado)', () => {
@@ -203,6 +219,25 @@ describe('/api/materias-primas', () => {
         .set('Authorization', GARZON())
         .send({ items: [{ materia_prima_id: 1, stock_real: 5 }] });
       expect(res.status).toBe(403);
+    });
+
+    it('400 si la observación supera los 200 caracteres', async () => {
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 8, stock_minimo: 2 });
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 5, observacion: 'x'.repeat(201) }] });
+      expect(res.status).toBe(400);
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+    });
+
+    it('400 si se repite la misma materia prima en la revisión', async () => {
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 5 }, { materia_prima_id: 1, stock_real: 5 }] });
+      expect(res.status).toBe(400);
+      expect(materiaPrimaModel.buscarPorId).not.toHaveBeenCalled();
     });
   });
 });

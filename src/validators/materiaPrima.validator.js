@@ -50,11 +50,21 @@ function validarActualizar(body = {}) {
 }
 
 function validarAjusteStock(body = {}) {
-  if (typeof body.cantidad !== 'number' || !Number.isFinite(body.cantidad) || body.cantidad === 0) {
+  if (typeof body.cantidad !== 'number' || !Number.isFinite(body.cantidad)) {
+    throw new ApiError(400, 'cantidad debe ser un número distinto de 0 (positivo suma, negativo descuenta).');
+  }
+  // Redondeado a 3 decimales (misma precisión que la columna NUMERIC(10,3)) antes de
+  // validar que sea distinto de 0: una cantidad como 0.0001 pasaría la validación pero
+  // Postgres la redondearía a 0 al escribir, dejando el stock sin cambios en los hechos.
+  const cantidad = Math.round(body.cantidad * 1000) / 1000;
+  if (cantidad === 0) {
     throw new ApiError(400, 'cantidad debe ser un número distinto de 0 (positivo suma, negativo descuenta).');
   }
   const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : undefined;
-  return { cantidad: body.cantidad, motivo };
+  if (motivo && motivo.length > 255) {
+    throw new ApiError(400, 'motivo no puede superar 255 caracteres.');
+  }
+  return { cantidad, motivo };
 }
 
 function validarFiltros(query = {}) {
@@ -81,11 +91,16 @@ function validarRevision(body = {}) {
   if (!Array.isArray(body.items) || body.items.length === 0) {
     throw new ApiError(400, 'Debe incluir al menos una materia prima en la revisión.');
   }
+  const vistos = new Set();
   const items = body.items.map((it, i) => {
     if (!it || typeof it !== 'object') throw new ApiError(400, `El ítem ${i + 1} es inválido.`);
     if (!esEnteroPositivo(it.materia_prima_id)) {
       throw new ApiError(400, `materia_prima_id del ítem ${i + 1} debe ser un entero positivo.`);
     }
+    if (vistos.has(it.materia_prima_id)) {
+      throw new ApiError(400, 'No se puede repetir la misma materia prima en una revisión.');
+    }
+    vistos.add(it.materia_prima_id);
     if (!esNumeroNoNegativo(it.stock_real)) {
       throw new ApiError(400, `stock_real del ítem ${i + 1} debe ser un número mayor o igual a 0.`);
     }
@@ -93,6 +108,9 @@ function validarRevision(body = {}) {
       throw new ApiError(400, `observacion del ítem ${i + 1} debe ser texto.`);
     }
     const observacion = typeof it.observacion === 'string' ? it.observacion.trim() : undefined;
+    if (observacion && observacion.length > 200) {
+      throw new ApiError(400, `observacion del ítem ${i + 1} no puede superar 200 caracteres.`);
+    }
     return { materiaPrimaId: it.materia_prima_id, stockReal: it.stock_real, observacion: observacion || undefined };
   });
   return items;
