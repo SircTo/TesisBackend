@@ -1,7 +1,7 @@
 'use strict';
 
 const materiaPrimaService = require('../services/materiaPrima.service');
-const { validarCrear, validarActualizar, validarAjusteStock, validarFiltros } = require('../validators/materiaPrima.validator');
+const { validarCrear, validarActualizar, validarAjusteStock, validarFiltros, validarRevision } = require('../validators/materiaPrima.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
 // GET /api/materias-primas  (filtros: ?estado= &nombre=)
@@ -43,4 +43,11 @@ const historialStock = asyncHandler(async (req, res) => {
   res.json(await materiaPrimaService.historialStock(Number(req.params.id), { page, pageSize }));
 });
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock };
+// POST /api/materias-primas/revision  (revisión de inventario)
+const revisar = asyncHandler(async (req, res) => {
+  const items = validarRevision(req.body);
+  const resultado = await materiaPrimaService.revisarInventario(items, req.user.id);
+  res.json(resultado);
+});
+
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar };

@@ -80,4 +80,40 @@ async function historialStock(id, paginacion) {
   return movimientoModel.listarPorMateriaPrima(id, paginacion);
 }
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock };
+/**
+ * Revisión de inventario: recibe el stock real contado por materia prima y corrige
+ * las diferencias en una sola transacción, registrando cada movimiento y su
+ * responsable. Las que tienen stock correcto no generan movimiento.
+ */
+async function revisarInventario(items, actorId) {
+  const afectadas = [];
+  await withTransaction(async (client) => {
+    const exec = (text, params) => client.query(text, params);
+    for (const it of items) {
+      const materiaPrima = await materiaPrimaModel.buscarPorId(it.materiaPrimaId);
+      if (!materiaPrima) throw new ApiError(404, `La materia prima ${it.materiaPrimaId} no existe.`);
+      // Redondeado a 3 decimales (misma precisión que la columna NUMERIC(10,3))
+      // para no generar un "ajuste" por un residuo de precisión flotante en JS.
+      const delta = Math.round((it.stockReal - materiaPrima.stock) * 1000) / 1000;
+      if (delta === 0) continue; // stock correcto: sin cambios
+      const actualizada = await materiaPrimaModel.ajustarStock(it.materiaPrimaId, delta, exec);
+      const motivo = it.observacion ? `Revisión de inventario: ${it.observacion}` : 'Revisión de inventario';
+      await movimientoModel.registrar(
+        { materiaPrimaId: it.materiaPrimaId, usuarioId: actorId, tipo: 'ajuste', cantidad: delta, motivo },
+        exec
+      );
+      afectadas.push(actualizada);
+    }
+  });
+
+  for (const m of afectadas) await avisoService.evaluar(m);
+  if (afectadas.length > 0) {
+    await trazabilidad.registrar({
+      usuarioId: actorId, accion: 'revisar_inventario', entidad: 'materias_primas', entidadId: null,
+      detalle: `Revisión de inventario: ${afectadas.length} materia(s) prima(s) corregida(s)`,
+    });
+  }
+  return { corregidos: afectadas.length };
+}
+
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisarInventario };

@@ -144,4 +144,65 @@ describe('/api/materias-primas', () => {
       expect(res.status).toBe(404);
     });
   });
+
+  describe('POST /revision (revisión de inventario)', () => {
+    it('200 corrige las materias primas con diferencia', async () => {
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 8, stock_minimo: 2 });
+      materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 5, stock_minimo: 2 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 5 }] });
+      expect(res.status).toBe(200);
+      expect(res.body.corregidos).toBe(1);
+    });
+
+    it('200 incluye la observación del usuario en el motivo del movimiento', async () => {
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 8, stock_minimo: 2 });
+      materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 5, stock_minimo: 2 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 5, observacion: 'Se derramaron 3 kg' }] });
+      expect(res.status).toBe(200);
+      expect(movimientoModel.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({ motivo: 'Revisión de inventario: Se derramaron 3 kg' }),
+        expect.any(Function)
+      );
+    });
+
+    it('200 sin cambios cuando el stock coincide', async () => {
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 8, stock_minimo: 2 });
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 8 }] });
+      expect(res.status).toBe(200);
+      expect(res.body.corregidos).toBe(0);
+    });
+
+    it('200 sin cambios cuando la diferencia es de redondeo decimal (no un cambio real)', async () => {
+      // 8.1 - 8.1 debería dar delta 0 exacto, pero por precisión flotante en JS
+      // (0.1 no es representable exacto en binario) una resta directa podría dar
+      // un residuo minúsculo — se redondea a 3 decimales antes de comparar.
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 8.1, stock_minimo: 2 });
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', COCINA())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 8.1 }] });
+      expect(res.status).toBe(200);
+      expect(res.body.corregidos).toBe(0);
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+    });
+
+    it('403 un garzón no puede revisar inventario', async () => {
+      const res = await request(app)
+        .post('/api/materias-primas/revision')
+        .set('Authorization', GARZON())
+        .send({ items: [{ materia_prima_id: 1, stock_real: 5 }] });
+      expect(res.status).toBe(403);
+    });
+  });
 });

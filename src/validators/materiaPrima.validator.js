@@ -76,4 +76,26 @@ function validarFiltros(query = {}) {
   return f;
 }
 
-module.exports = { validarCrear, validarActualizar, validarAjusteStock, validarFiltros };
+// Revisión de inventario: lista de { materia_prima_id, stock_real, observacion? }.
+function validarRevision(body = {}) {
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    throw new ApiError(400, 'Debe incluir al menos una materia prima en la revisión.');
+  }
+  const items = body.items.map((it, i) => {
+    if (!it || typeof it !== 'object') throw new ApiError(400, `El ítem ${i + 1} es inválido.`);
+    if (!esEnteroPositivo(it.materia_prima_id)) {
+      throw new ApiError(400, `materia_prima_id del ítem ${i + 1} debe ser un entero positivo.`);
+    }
+    if (!esNumeroNoNegativo(it.stock_real)) {
+      throw new ApiError(400, `stock_real del ítem ${i + 1} debe ser un número mayor o igual a 0.`);
+    }
+    if (it.observacion !== undefined && typeof it.observacion !== 'string') {
+      throw new ApiError(400, `observacion del ítem ${i + 1} debe ser texto.`);
+    }
+    const observacion = typeof it.observacion === 'string' ? it.observacion.trim() : undefined;
+    return { materiaPrimaId: it.materia_prima_id, stockReal: it.stock_real, observacion: observacion || undefined };
+  });
+  return items;
+}
+
+module.exports = { validarCrear, validarActualizar, validarAjusteStock, validarFiltros, validarRevision };
