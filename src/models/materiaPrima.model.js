@@ -53,7 +53,7 @@ async function buscarPorId(id) {
 async function crear({ nombre, unidadMedida, stock, stockMinimo }, exec = query) {
   const { rows } = await exec(
     `INSERT INTO materias_primas (nombre, unidad_medida, stock, stock_minimo)
-     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 0))
+     VALUES ($1, $2, COALESCE($3, 0::numeric), COALESCE($4, 0::numeric))
      RETURNING ${CAMPOS}`,
     [nombre, unidadMedida, stock ?? null, stockMinimo ?? null]
   );
