@@ -281,8 +281,59 @@ describe('/api/comandas', () => {
     });
   });
 
-  it('403 un garzón no puede anular una comanda', async () => {
-    const res = await request(app).post('/api/comandas/1/anular').set('Authorization', GARZON());
-    expect(res.status).toBe(403);
+  describe('anular', () => {
+    it('403 un garzón no puede anular una comanda', async () => {
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', GARZON());
+      expect(res.status).toBe(403);
+    });
+
+    it('200 anula una comanda abierta sin tocar stock ni materia prima', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(200);
+      // La única llamada esperada viene de obtener(id) al final de anular(), que
+      // siempre arma la respuesta; una comanda "abierta" no dispara la reversión
+      // de ítems (que llamaría a listarPorComanda una segunda vez).
+      expect(detalleModel.listarPorComanda).toHaveBeenCalledTimes(1);
+      expect(productoModel.ajustarStock).not.toHaveBeenCalled();
+    });
+
+    it('200 anula una comanda confirmada: devuelve stock de producto y de materia prima según el snapshot', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      recetaComandaDescuentoModel.listarPorComandaDetalle.mockResolvedValue([{ materia_prima_id: 5, cantidad: 0.6 }]);
+      materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: 5, stock_minimo: 1 });
+      avisoModelMP.buscarPendiente.mockResolvedValue(null);
+      mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(200);
+      expect(productoModel.ajustarStock).toHaveBeenCalledWith(1, 3, expect.any(Function));
+      expect(materiaPrimaModel.ajustarStock).toHaveBeenCalledWith(5, 0.6, expect.any(Function));
+      expect(movimientoMateriaPrimaModel.registrar).toHaveBeenCalledWith(
+        { materiaPrimaId: 5, usuarioId: 1, tipo: 'ingreso', cantidad: 0.6, motivo: 'Anulación comanda #1' },
+        expect.any(Function)
+      );
+    });
+
+    it('200 anula una comanda confirmada sin snapshot (comanda anterior a esta fase) sin tocar materia prima', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
+      // jest.clearAllMocks() (beforeEach) limpia el historial de llamadas pero no
+      // los mockResolvedValue ya fijados; se fija explícito para no heredar el
+      // valor del test anterior y simular de verdad la ausencia de snapshot.
+      recetaComandaDescuentoModel.listarPorComandaDetalle.mockResolvedValue(undefined);
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(200);
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+    });
   });
 });

@@ -287,6 +287,7 @@ async function anular(id, actorId) {
   const stockDescontado = comanda.estado === 'en_preparacion' || comanda.estado === 'entregada';
   const items = stockDescontado ? await detalleModel.listarPorComanda(id) : [];
   const productosAfectados = [];
+  const materiasPrimasAfectadas = [];
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
@@ -297,6 +298,25 @@ async function anular(id, actorId) {
         exec
       );
       if (prod) productosAfectados.push(prod);
+
+      // Revierte exactamente lo que se descontó al confirmar (snapshot), sin
+      // volver a leer la receta actual: es correcto aunque la receta o el
+      // interruptor global hayan cambiado desde la confirmación.
+      const descuentos = (await recetaComandaDescuentoModel.listarPorComandaDetalle(it.id, exec)) || [];
+      for (const d of descuentos) {
+        const mp = await materiaPrimaModel.ajustarStock(d.materia_prima_id, d.cantidad, exec);
+        await movimientoMateriaPrimaModel.registrar(
+          {
+            materiaPrimaId: d.materia_prima_id,
+            usuarioId: actorId,
+            tipo: 'ingreso',
+            cantidad: d.cantidad,
+            motivo: `Anulación comanda #${id}`,
+          },
+          exec
+        );
+        if (mp) materiasPrimasAfectadas.push(mp);
+      }
     }
     await comandaModel.cambiarEstado(id, 'anulada', exec);
     await mesaModel.cambiarEstado(comanda.mesa_id, 'libre', exec);
@@ -307,6 +327,7 @@ async function anular(id, actorId) {
     detalle: `Anuló la comanda #${id}`,
   });
   for (const p of productosAfectados) await avisoService.evaluar(p);
+  for (const mp of materiasPrimasAfectadas) await avisoServiceMP.evaluar(mp);
   return obtener(id);
 }
 
