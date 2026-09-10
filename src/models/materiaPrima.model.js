@@ -94,7 +94,7 @@ async function porVencer() {
      WHERE estado = 'activo'
        AND fecha_caducidad IS NOT NULL
        AND fecha_caducidad <= CURRENT_DATE + $1::int
-     ORDER BY fecha_caducidad`,
+     ORDER BY materias_primas.fecha_caducidad`,
     [DIAS_AVISO_CADUCIDAD]
   );
   return rows.map(mapear);

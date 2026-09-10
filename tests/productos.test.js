@@ -114,6 +114,14 @@ describe('/api/productos', () => {
     expect(res.status).toBe(400);
   });
 
+  it('400 al crear con una fecha de caducidad calendáricamente inválida', async () => {
+    const res = await request(app)
+      .post('/api/productos')
+      .set('Authorization', COCINA())
+      .send({ nombre: 'Yogurt', precio: 1200, area: 'barra', fecha_caducidad: '2026-02-30' });
+    expect(res.status).toBe(400);
+  });
+
   it('400 al actualizar con fecha_caducidad en formato inválido', async () => {
     productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Yogurt' });
     const res = await request(app)

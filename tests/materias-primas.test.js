@@ -79,11 +79,45 @@ describe('/api/materias-primas', () => {
     expect(res.body).toMatchObject({ nombre: 'Harina', stock: 10 });
   });
 
+  it('201 crea una materia prima con fecha de caducidad', async () => {
+    materiaPrimaModel.crear.mockResolvedValue({
+      id: 1, nombre: 'Leche', unidad_medida: 'litros', stock: 0, stock_minimo: 0,
+      estado: 'activo', fecha_caducidad: '2026-10-01',
+    });
+    avisoModel.buscarPendiente.mockResolvedValue(null);
+    const res = await request(app)
+      .post('/api/materias-primas')
+      .set('Authorization', COCINA())
+      .send({ nombre: 'Leche', unidad_medida: 'litros', fecha_caducidad: '2026-10-01' });
+    expect(res.status).toBe(201);
+    expect(materiaPrimaModel.crear).toHaveBeenCalledWith(
+      expect.objectContaining({ fechaCaducidad: '2026-10-01' }),
+      expect.any(Function)
+    );
+  });
+
   it('400 al crear con fecha_caducidad en formato inválido', async () => {
     const res = await request(app)
       .post('/api/materias-primas')
       .set('Authorization', COCINA())
       .send({ nombre: 'Leche', unidad_medida: 'litros', fecha_caducidad: '10-09-2026' });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 al crear con una fecha de caducidad calendáricamente inválida', async () => {
+    const res = await request(app)
+      .post('/api/materias-primas')
+      .set('Authorization', COCINA())
+      .send({ nombre: 'Leche', unidad_medida: 'litros', fecha_caducidad: '2026-02-30' });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 al actualizar con fecha_caducidad en formato inválido', async () => {
+    materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Leche' });
+    const res = await request(app)
+      .put('/api/materias-primas/1')
+      .set('Authorization', COCINA())
+      .send({ fecha_caducidad: 'no-es-fecha' });
     expect(res.status).toBe(400);
   });
 

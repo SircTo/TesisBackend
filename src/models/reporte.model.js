@@ -98,10 +98,10 @@ async function ingresos({ desde, hasta } = {}) {
             COUNT(*)::int AS cantidad_ventas,
             COALESCE(SUM(v.propina), 0)::int AS propinas
      FROM ventas v JOIN usuarios u ON u.id = v.usuario_id
-     ${where}
+     ${whereP}
      GROUP BY v.usuario_id, u.nombre
      ORDER BY propinas DESC`,
-    params
+    paramsP
   );
 
   return { resumen: resumenRows[0], por_tipo_pago: porTipoPago, por_usuario: porUsuario };

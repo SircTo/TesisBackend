@@ -7,7 +7,14 @@ const ESTADOS = ['activo', 'inactivo'];
 
 const esEnteroPositivo = (v) => Number.isInteger(v) && v > 0;
 const esEnteroNoNegativo = (v) => Number.isInteger(v) && v >= 0;
-const esFechaValida = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+// Date.parse hace roll-over de días fuera de rango (ej. "2026-02-30" → 2 de
+// marzo) en vez de rechazarlos: se vuelve a formatear el resultado y se
+// compara contra el string original para detectar ese caso.
+function esFechaValida(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 function validarCrear(body = {}) {
   const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
