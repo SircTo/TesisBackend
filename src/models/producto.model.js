@@ -2,8 +2,12 @@
 
 const { query } = require('../config/db');
 
+// fecha_caducidad se castea a texto (AAAA-MM-DD): una columna DATE llega de
+// pg como objeto Date y Express la serializa con toISOString(), que aplica
+// la zona horaria del servidor y puede correr el día — el cast evita ese
+// redondeo, igual que ya se convierte explícitamente NUMERIC en otras partes.
 const CAMPOS =
-  'id, nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, estado, fecha_caducidad, created_at';
+  "id, nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, estado, to_char(fecha_caducidad, 'YYYY-MM-DD') AS fecha_caducidad, created_at";
 
 // Umbral fijo (no configurable, YAGNI): con cuántos días de anticipación se
 // considera "por vencer" un producto. No hay tabla de avisos ni tarea

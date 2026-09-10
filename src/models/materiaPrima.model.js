@@ -2,7 +2,9 @@
 
 const { query } = require('../config/db');
 
-const CAMPOS = 'id, nombre, unidad_medida, stock, stock_minimo, estado, fecha_caducidad, created_at';
+// fecha_caducidad se castea a texto (AAAA-MM-DD): ver la misma nota en
+// producto.model.js (evita el corrimiento de zona horaria de Date→ISO).
+const CAMPOS = "id, nombre, unidad_medida, stock, stock_minimo, estado, to_char(fecha_caducidad, 'YYYY-MM-DD') AS fecha_caducidad, created_at";
 
 // Umbral fijo (no configurable, YAGNI), mismo criterio que productos: con
 // cuántos días de anticipación se considera "por vencer". Se calcula al
