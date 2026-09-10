@@ -12,9 +12,12 @@ async function obtener(exec = query) {
 
 async function actualizar(descuentaAutomatico, actualizadoPor) {
   const { rows } = await query(
-    `UPDATE configuracion_materia_prima
-     SET descuenta_automatico = $1, actualizado_por = $2, updated_at = now()
-     WHERE id = 1
+    `INSERT INTO configuracion_materia_prima (id, descuenta_automatico, actualizado_por, updated_at)
+     VALUES (1, $1, $2, now())
+     ON CONFLICT (id) DO UPDATE SET
+       descuenta_automatico = EXCLUDED.descuenta_automatico,
+       actualizado_por      = EXCLUDED.actualizado_por,
+       updated_at           = EXCLUDED.updated_at
      RETURNING ${CAMPOS}`,
     [descuentaAutomatico, actualizadoPor]
   );
