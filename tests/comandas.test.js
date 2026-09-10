@@ -46,6 +46,12 @@ const ADMIN = () => `Bearer ${tokenPara('administrador')}`;
 
 describe('/api/comandas', () => {
   beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    // Por defecto el cambio de estado del modelo tiene éxito (sin conflicto de
+    // concurrencia); los tests de 409 por estado cambiado en paralelo lo
+    // sobreescriben explícitamente con mockResolvedValue(null).
+    comandaModel.cambiarEstado.mockResolvedValue({ id: 1 });
+  });
 
   it('401 sin token', async () => {
     const res = await request(app).get('/api/comandas');
@@ -200,7 +206,7 @@ describe('/api/comandas', () => {
       configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: false });
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
       expect(res.status).toBe(200);
-      expect(recetaProductoModel.listarPorProducto).not.toHaveBeenCalled();
+      expect(recetaProductoModel.listarPorProductos).not.toHaveBeenCalled();
       expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
       expect(recetaComandaDescuentoModel.registrar).not.toHaveBeenCalled();
     });
@@ -213,7 +219,7 @@ describe('/api/comandas', () => {
       productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 8, stock_minimo: 5 });
       avisoModel.buscarPendiente.mockResolvedValue(null);
       configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
-      recetaProductoModel.listarPorProducto.mockResolvedValue([]);
+      recetaProductoModel.listarPorProductos.mockResolvedValue([]);
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
       expect(res.status).toBe(200);
       expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
@@ -227,8 +233,8 @@ describe('/api/comandas', () => {
       productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 7, stock_minimo: 5 });
       avisoModel.buscarPendiente.mockResolvedValue(null);
       configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
-      recetaProductoModel.listarPorProducto.mockResolvedValue([
-        { materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 0.2 },
+      recetaProductoModel.listarPorProductos.mockResolvedValue([
+        { producto_id: 1, materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 0.2 },
       ]);
       materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: 4.4, stock_minimo: 1 });
       avisoModelMP.buscarPendiente.mockResolvedValue(null);
@@ -253,14 +259,40 @@ describe('/api/comandas', () => {
       productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 9, stock_minimo: 5 });
       avisoModel.buscarPendiente.mockResolvedValue(null);
       configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
-      recetaProductoModel.listarPorProducto.mockResolvedValue([
-        { materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 10 },
+      recetaProductoModel.listarPorProductos.mockResolvedValue([
+        { producto_id: 1, materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 10 },
       ]);
       materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: -8, stock_minimo: 1 });
       avisoModelMP.buscarPendiente.mockResolvedValue(null);
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
       expect(res.status).toBe(200);
       expect(avisoModelMP.crear).toHaveBeenCalledWith({ materiaPrimaId: 5, stockAlGenerar: -8 });
+    });
+
+    it('409 si la comanda cambió de estado concurrentemente mientras se confirmaba', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 8, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: false });
+      comandaModel.cambiarEstado.mockResolvedValue(null); // el UPDATE no afectó filas: otra llamada ya cambió el estado
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(res.status).toBe(409);
+    });
+
+    it('200 con interruptor apagado por defecto (configuración no definida) no toca materia prima', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 8, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      // configuracionMateriaPrimaModel.obtener sin mockear: automock de Jest resuelve undefined.
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(res.status).toBe(200);
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
     });
   });
 
@@ -306,7 +338,7 @@ describe('/api/comandas', () => {
       ]);
       productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
       avisoModel.buscarPendiente.mockResolvedValue(null);
-      recetaComandaDescuentoModel.listarPorComandaDetalle.mockResolvedValue([{ materia_prima_id: 5, cantidad: 0.6 }]);
+      recetaComandaDescuentoModel.listarPorComandaDetalleIds.mockResolvedValue([{ comanda_detalle_id: 10, materia_prima_id: 5, cantidad: 0.6 }]);
       materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: 5, stock_minimo: 1 });
       avisoModelMP.buscarPendiente.mockResolvedValue(null);
       mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
@@ -332,5 +364,81 @@ describe('/api/comandas', () => {
       expect(res.status).toBe(200);
       expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
     });
+
+    it('409 si la comanda cambió de estado concurrentemente mientras se anulaba', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      comandaModel.cambiarEstado.mockResolvedValue(null); // idem: otra llamada ya cambió el estado
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(409);
+    });
+
+    it('anular nunca vuelve a leer la receta actual del producto', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      recetaComandaDescuentoModel.listarPorComandaDetalleIds.mockResolvedValue([]);
+      mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(200);
+      expect(recetaProductoModel.listarPorProductos).not.toHaveBeenCalled();
+    });
+  });
+
+  // Ata el valor exacto que confirmar() escribe en el snapshot con lo que anular() debe revertir,
+  // en vez de testear cada lado con números hardcodeados independientes.
+  it('round-trip: lo que se descuenta al confirmar es exactamente lo que se revierte al anular', async () => {
+    // --- Confirmar ---
+    comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+    detalleModel.listarPorComanda.mockResolvedValue([
+      { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
+    ]);
+    productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 7, stock_minimo: 5 });
+    avisoModel.buscarPendiente.mockResolvedValue(null);
+    configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
+    recetaProductoModel.listarPorProductos.mockResolvedValue([
+      { producto_id: 1, materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 0.2 },
+    ]);
+    materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: 4.4, stock_minimo: 1 });
+    avisoModelMP.buscarPendiente.mockResolvedValue(null);
+
+    const resConfirmar = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+    expect(resConfirmar.status).toBe(200);
+
+    // Capturamos EXACTAMENTE lo que se escribió en el snapshot al confirmar.
+    const snapshotEscrito = recetaComandaDescuentoModel.registrar.mock.calls[0][0];
+    expect(snapshotEscrito).toEqual({ comandaDetalleId: 10, materiaPrimaId: 5, cantidad: 0.6 });
+
+    // --- Anular, alimentando el mock de lectura con EXACTAMENTE lo que se acaba de capturar ---
+    jest.clearAllMocks();
+    comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+    comandaModel.cambiarEstado.mockResolvedValue({ id: 1 });
+    detalleModel.listarPorComanda.mockResolvedValue([
+      { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
+    ]);
+    productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
+    avisoModel.buscarPendiente.mockResolvedValue(null);
+    recetaComandaDescuentoModel.listarPorComandaDetalleIds.mockResolvedValue([
+      { comanda_detalle_id: snapshotEscrito.comandaDetalleId, materia_prima_id: snapshotEscrito.materiaPrimaId, cantidad: snapshotEscrito.cantidad },
+    ]);
+    materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: 5, stock_minimo: 1 });
+    avisoModelMP.buscarPendiente.mockResolvedValue(null);
+    mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
+
+    const resAnular = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+    expect(resAnular.status).toBe(200);
+    // La reversión usa exactamente la cantidad positiva que se guardó al confirmar: net cero.
+    expect(materiaPrimaModel.ajustarStock).toHaveBeenCalledWith(
+      snapshotEscrito.materiaPrimaId,
+      snapshotEscrito.cantidad,
+      expect.any(Function)
+    );
   });
 });
