@@ -27,6 +27,13 @@ const TRANSICIONES = {
   en_preparacion: ['entregada'],
 };
 
+// Deduplica por id, quedándose con la última ocurrencia (ya refleja el stock final).
+function porIdUnico(lista) {
+  const mapa = new Map();
+  for (const item of lista) mapa.set(item.id, item);
+  return [...mapa.values()];
+}
+
 /** Calcula subtotal, descuento por tipo de cliente y total (en pesos, enteros). */
 function calcularResumen(comanda, items) {
   let subtotal = 0;
@@ -229,6 +236,19 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
 
     await withTransaction(async (client) => {
       const exec = (t, p) => client.query(t, p);
+
+      // Trae TODAS las recetas necesarias en una sola consulta (evita N+1 dentro
+      // de la transacción) y las agrupa por producto_id en memoria.
+      const recetasPorProducto = new Map();
+      if (descuentaAutomatico) {
+        const productoIds = [...new Set(items.map((it) => it.producto_id))];
+        const todasLasRecetas = (await recetaProductoModel.listarPorProductos(productoIds, exec)) || [];
+        for (const linea of todasLasRecetas) {
+          if (!recetasPorProducto.has(linea.producto_id)) recetasPorProducto.set(linea.producto_id, []);
+          recetasPorProducto.get(linea.producto_id).push(linea);
+        }
+      }
+
       for (const it of items) {
         const prod = await productoModel.ajustarStock(it.producto_id, -it.cantidad, exec);
         if (!prod) throw new ApiError(409, `Stock insuficiente para "${it.producto_nombre}".`);
@@ -239,7 +259,7 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
         productosAfectados.push(prod);
 
         if (descuentaAutomatico) {
-          const receta = (await recetaProductoModel.listarPorProducto(it.producto_id, exec)) || [];
+          const receta = recetasPorProducto.get(it.producto_id) || [];
           for (const linea of receta) {
             const cantidadConsumida = Math.round(linea.cantidad * it.cantidad * 1000) / 1000;
             const mp = await materiaPrimaModel.ajustarStock(linea.materia_prima_id, -cantidadConsumida, exec);
@@ -261,7 +281,10 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
           }
         }
       }
-      await comandaModel.cambiarEstado(id, nuevoEstado, exec);
+      const actualizada = await comandaModel.cambiarEstado(id, nuevoEstado, exec, comanda.estado);
+      if (!actualizada) {
+        throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la confirmación; volvé a intentarlo.');
+      }
     });
   } else {
     await comandaModel.cambiarEstado(id, nuevoEstado);
@@ -272,7 +295,7 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
     detalle: `Comanda #${id}: ${comanda.estado} → ${nuevoEstado}`,
   });
   for (const p of productosAfectados) await avisoService.evaluar(p);
-  for (const mp of materiasPrimasAfectadas) await avisoServiceMP.evaluar(mp);
+  for (const mp of porIdUnico(materiasPrimasAfectadas)) await avisoServiceMP.evaluar(mp);
   return obtener(id);
 }
 
@@ -291,6 +314,19 @@ async function anular(id, actorId) {
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
+
+    // Trae TODOS los snapshots necesarios en una sola consulta (evita N+1) y los
+    // agrupa por comanda_detalle_id en memoria.
+    const descuentosPorDetalle = new Map();
+    if (items.length > 0) {
+      const detalleIds = items.map((it) => it.id);
+      const todosLosDescuentos = (await recetaComandaDescuentoModel.listarPorComandaDetalleIds(detalleIds, exec)) || [];
+      for (const d of todosLosDescuentos) {
+        if (!descuentosPorDetalle.has(d.comanda_detalle_id)) descuentosPorDetalle.set(d.comanda_detalle_id, []);
+        descuentosPorDetalle.get(d.comanda_detalle_id).push(d);
+      }
+    }
+
     for (const it of items) {
       const prod = await productoModel.ajustarStock(it.producto_id, it.cantidad, exec);
       await movimientoModel.registrar(
@@ -302,7 +338,7 @@ async function anular(id, actorId) {
       // Revierte exactamente lo que se descontó al confirmar (snapshot), sin
       // volver a leer la receta actual: es correcto aunque la receta o el
       // interruptor global hayan cambiado desde la confirmación.
-      const descuentos = (await recetaComandaDescuentoModel.listarPorComandaDetalle(it.id, exec)) || [];
+      const descuentos = descuentosPorDetalle.get(it.id) || [];
       for (const d of descuentos) {
         const mp = await materiaPrimaModel.ajustarStock(d.materia_prima_id, d.cantidad, exec);
         await movimientoMateriaPrimaModel.registrar(
@@ -318,7 +354,10 @@ async function anular(id, actorId) {
         if (mp) materiasPrimasAfectadas.push(mp);
       }
     }
-    await comandaModel.cambiarEstado(id, 'anulada', exec);
+    const actualizada = await comandaModel.cambiarEstado(id, 'anulada', exec, comanda.estado);
+    if (!actualizada) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la anulación; volvé a intentarlo.');
+    }
     await mesaModel.cambiarEstado(comanda.mesa_id, 'libre', exec);
   });
 
@@ -327,7 +366,7 @@ async function anular(id, actorId) {
     detalle: `Anuló la comanda #${id}`,
   });
   for (const p of productosAfectados) await avisoService.evaluar(p);
-  for (const mp of materiasPrimasAfectadas) await avisoServiceMP.evaluar(mp);
+  for (const mp of porIdUnico(materiasPrimasAfectadas)) await avisoServiceMP.evaluar(mp);
   return obtener(id);
 }
 
