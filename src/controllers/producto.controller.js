@@ -1,6 +1,7 @@
 'use strict';
 
 const productoService = require('../services/producto.service');
+const recetaProductoService = require('../services/recetaProducto.service');
 const {
   validarCrear,
   validarActualizar,
@@ -8,6 +9,7 @@ const {
   validarFiltros,
   validarRevision,
 } = require('../validators/producto.validator');
+const { validarReemplazo } = require('../validators/recetaProducto.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
 // GET /api/productos  (filtros: ?categoria_id= &area= &disponibilidad= &estado=)
@@ -56,4 +58,16 @@ const revisar = asyncHandler(async (req, res) => {
   res.json(resultado);
 });
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar };
+// GET /api/productos/:id/receta
+const obtenerReceta = asyncHandler(async (req, res) => {
+  res.json(await recetaProductoService.obtener(Number(req.params.id)));
+});
+
+// PUT /api/productos/:id/receta  (reemplaza la receta completa)
+const guardarReceta = asyncHandler(async (req, res) => {
+  const items = validarReemplazo(req.body);
+  const receta = await recetaProductoService.reemplazar(Number(req.params.id), items, req.user.id);
+  res.json(receta);
+});
+
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar, obtenerReceta, guardarReceta };
