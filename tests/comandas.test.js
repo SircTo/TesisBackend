@@ -279,6 +279,7 @@ describe('/api/comandas', () => {
       configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: false });
       comandaModel.cambiarEstado.mockResolvedValue(null); // el UPDATE no afectó filas: otra llamada ya cambió el estado
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'en_preparacion', expect.any(Function), 'abierta');
       expect(res.status).toBe(409);
     });
 
@@ -374,6 +375,7 @@ describe('/api/comandas', () => {
       avisoModel.buscarPendiente.mockResolvedValue(null);
       comandaModel.cambiarEstado.mockResolvedValue(null); // idem: otra llamada ya cambió el estado
       const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'anulada', expect.any(Function), 'en_preparacion');
       expect(res.status).toBe(409);
     });
 
