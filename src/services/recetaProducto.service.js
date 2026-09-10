@@ -22,6 +22,9 @@ async function reemplazar(productoId, items, actorId) {
   for (const it of items) {
     const materiaPrima = await materiaPrimaModel.buscarPorId(it.materiaPrimaId);
     if (!materiaPrima) throw new ApiError(400, `La materia prima ${it.materiaPrimaId} no existe.`);
+    if (materiaPrima.estado !== 'activo') {
+      throw new ApiError(400, `La materia prima "${materiaPrima.nombre}" está inactiva y no puede usarse en una receta.`);
+    }
   }
 
   await withTransaction(async (client) => {

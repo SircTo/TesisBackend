@@ -92,9 +92,19 @@ describe('/api/productos/:id/receta', () => {
     expect(res.status).toBe(400);
   });
 
+  it('400 con una materia prima inactiva', async () => {
+    productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Pastel de choclo' });
+    materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Choclo', unidad_medida: 'kg', estado: 'inactivo' });
+    const res = await request(app)
+      .put('/api/productos/1/receta')
+      .set('Authorization', COCINA())
+      .send({ items: [{ materia_prima_id: 1, cantidad: 1 }] });
+    expect(res.status).toBe(400);
+  });
+
   it('200 reemplaza la receta completa', async () => {
     productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Pastel de choclo' });
-    materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Choclo', unidad_medida: 'kg' });
+    materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Choclo', unidad_medida: 'kg', estado: 'activo' });
     recetaModel.eliminarPorProducto.mockResolvedValue();
     recetaModel.insertar.mockResolvedValue();
     recetaModel.listarPorProducto.mockResolvedValue([
