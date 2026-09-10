@@ -2,6 +2,8 @@
 
 const materiaPrimaService = require('../services/materiaPrima.service');
 const { validarCrear, validarActualizar, validarAjusteStock, validarFiltros, validarRevision } = require('../validators/materiaPrima.validator');
+const configuracionMateriaPrimaService = require('../services/configuracionMateriaPrima.service');
+const { validarActualizar: validarActualizarConfiguracion } = require('../validators/configuracionMateriaPrima.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
 // GET /api/materias-primas  (filtros: ?estado= &nombre=)
@@ -50,4 +52,15 @@ const revisar = asyncHandler(async (req, res) => {
   res.json(resultado);
 });
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar };
+// GET /api/materias-primas/configuracion
+const obtenerConfiguracion = asyncHandler(async (req, res) => {
+  res.json(await configuracionMateriaPrimaService.obtener());
+});
+
+// PUT /api/materias-primas/configuracion  (solo administrador)
+const actualizarConfiguracion = asyncHandler(async (req, res) => {
+  const valor = validarActualizarConfiguracion(req.body);
+  res.json(await configuracionMateriaPrimaService.actualizar(valor, req.user.id));
+});
+
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar, obtenerConfiguracion, actualizarConfiguracion };

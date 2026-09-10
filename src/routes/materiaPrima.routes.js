@@ -11,6 +11,12 @@ router.use(authenticate);
 
 // Lectura: cualquier usuario autenticado.
 router.get('/', ctrl.listar);
+
+// Interruptor global (Fase 2): DEBE ir antes de "/:id" (mismo verbo GET/PUT),
+// si no Express interpreta "configuracion" como el :id.
+router.get('/configuracion', ctrl.obtenerConfiguracion);
+router.put('/configuracion', authorize('administrador'), ctrl.actualizarConfiguracion);
+
 router.get('/:id', ctrl.obtener);
 router.get('/:id/movimientos', ctrl.historialStock);
 
