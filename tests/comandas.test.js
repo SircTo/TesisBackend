@@ -15,6 +15,12 @@ jest.mock('../src/models/producto.model');
 jest.mock('../src/models/tipoCliente.model');
 jest.mock('../src/models/movimientoStock.model');
 jest.mock('../src/models/avisoStock.model');
+jest.mock('../src/models/recetaProducto.model');
+jest.mock('../src/models/materiaPrima.model');
+jest.mock('../src/models/movimientoMateriaPrima.model');
+jest.mock('../src/models/recetaComandaDescuento.model');
+jest.mock('../src/models/configuracionMateriaPrima.model');
+jest.mock('../src/models/avisoStockMateriaPrima.model');
 jest.mock('../src/models/trazabilidad.model');
 jest.mock('../src/models/caja.model');
 
@@ -23,6 +29,12 @@ const detalleModel = require('../src/models/comandaDetalle.model');
 const mesaModel = require('../src/models/mesa.model');
 const productoModel = require('../src/models/producto.model');
 const avisoModel = require('../src/models/avisoStock.model');
+const recetaProductoModel = require('../src/models/recetaProducto.model');
+const materiaPrimaModel = require('../src/models/materiaPrima.model');
+const movimientoMateriaPrimaModel = require('../src/models/movimientoMateriaPrima.model');
+const recetaComandaDescuentoModel = require('../src/models/recetaComandaDescuento.model');
+const configuracionMateriaPrimaModel = require('../src/models/configuracionMateriaPrima.model');
+const avisoModelMP = require('../src/models/avisoStockMateriaPrima.model');
 const cajaModel = require('../src/models/caja.model');
 
 const app = require('../src/app');
@@ -176,6 +188,79 @@ describe('/api/comandas', () => {
       productoModel.ajustarStock.mockResolvedValue(null); // el UPDATE no afectó filas (stock insuficiente)
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
       expect(res.status).toBe(409);
+    });
+
+    it('200 al confirmar con el interruptor apagado no toca materia prima', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 8, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: false });
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(res.status).toBe(200);
+      expect(recetaProductoModel.listarPorProducto).not.toHaveBeenCalled();
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+      expect(recetaComandaDescuentoModel.registrar).not.toHaveBeenCalled();
+    });
+
+    it('200 al confirmar con el interruptor prendido y el producto sin receta no toca materia prima', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 8, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
+      recetaProductoModel.listarPorProducto.mockResolvedValue([]);
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(res.status).toBe(200);
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+    });
+
+    it('200 al confirmar con receta descuenta cada materia prima y guarda el snapshot', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 7, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
+      recetaProductoModel.listarPorProducto.mockResolvedValue([
+        { materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 0.2 },
+      ]);
+      materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: 4.4, stock_minimo: 1 });
+      avisoModelMP.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(res.status).toBe(200);
+      expect(materiaPrimaModel.ajustarStock).toHaveBeenCalledWith(5, -0.6, expect.any(Function));
+      expect(movimientoMateriaPrimaModel.registrar).toHaveBeenCalledWith(
+        { materiaPrimaId: 5, usuarioId: 1, tipo: 'consumo', cantidad: -0.6, motivo: 'Comanda #1' },
+        expect.any(Function)
+      );
+      expect(recetaComandaDescuentoModel.registrar).toHaveBeenCalledWith(
+        { comandaDetalleId: 10, materiaPrimaId: 5, cantidad: 0.6 },
+        expect.any(Function)
+      );
+    });
+
+    it('200 al confirmar descuenta materia prima aunque quede negativa (nunca bloquea)', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 1, precio_unitario: 4000, descuento_porcentaje: '0' },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 9, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
+      recetaProductoModel.listarPorProducto.mockResolvedValue([
+        { materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 10 },
+      ]);
+      materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: -8, stock_minimo: 1 });
+      avisoModelMP.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
+      expect(res.status).toBe(200);
+      expect(avisoModelMP.crear).toHaveBeenCalledWith({ materiaPrimaId: 5, stockAlGenerar: -8 });
     });
   });
 

@@ -10,6 +10,12 @@ const movimientoModel = require('../models/movimientoStock.model');
 const cajaModel = require('../models/caja.model');
 const avisoService = require('./avisoStock.service');
 const trazabilidad = require('../models/trazabilidad.model');
+const materiaPrimaModel = require('../models/materiaPrima.model');
+const recetaProductoModel = require('../models/recetaProducto.model');
+const movimientoMateriaPrimaModel = require('../models/movimientoMateriaPrima.model');
+const recetaComandaDescuentoModel = require('../models/recetaComandaDescuento.model');
+const configuracionMateriaPrimaModel = require('../models/configuracionMateriaPrima.model');
+const avisoServiceMP = require('./avisoStockMateriaPrima.service');
 const ApiError = require('../utils/apiError');
 
 const UNIQUE_VIOLATION = '23505';
@@ -210,9 +216,16 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
   }
 
   const productosAfectados = [];
+  const materiasPrimasAfectadas = [];
   if (nuevoEstado === 'en_preparacion') {
     const items = await detalleModel.listarPorComanda(id);
     if (items.length === 0) throw new ApiError(409, 'No se puede confirmar una comanda sin productos.');
+
+    // El interruptor global decide si esta confirmación descuenta materia prima.
+    // Ausencia de configuración (no debería pasar: la migración inserta la fila
+    // única) se trata como "apagado", nunca como error.
+    const config = await configuracionMateriaPrimaModel.obtener();
+    const descuentaAutomatico = config?.descuenta_automatico ?? false;
 
     await withTransaction(async (client) => {
       const exec = (t, p) => client.query(t, p);
@@ -224,6 +237,29 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
           exec
         );
         productosAfectados.push(prod);
+
+        if (descuentaAutomatico) {
+          const receta = (await recetaProductoModel.listarPorProducto(it.producto_id, exec)) || [];
+          for (const linea of receta) {
+            const cantidadConsumida = Math.round(linea.cantidad * it.cantidad * 1000) / 1000;
+            const mp = await materiaPrimaModel.ajustarStock(linea.materia_prima_id, -cantidadConsumida, exec);
+            await movimientoMateriaPrimaModel.registrar(
+              {
+                materiaPrimaId: linea.materia_prima_id,
+                usuarioId: actorId,
+                tipo: 'consumo',
+                cantidad: -cantidadConsumida,
+                motivo: `Comanda #${id}`,
+              },
+              exec
+            );
+            await recetaComandaDescuentoModel.registrar(
+              { comandaDetalleId: it.id, materiaPrimaId: linea.materia_prima_id, cantidad: cantidadConsumida },
+              exec
+            );
+            if (mp) materiasPrimasAfectadas.push(mp);
+          }
+        }
       }
       await comandaModel.cambiarEstado(id, nuevoEstado, exec);
     });
@@ -236,6 +272,7 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
     detalle: `Comanda #${id}: ${comanda.estado} → ${nuevoEstado}`,
   });
   for (const p of productosAfectados) await avisoService.evaluar(p);
+  for (const mp of materiasPrimasAfectadas) await avisoServiceMP.evaluar(mp);
   return obtener(id);
 }
 
