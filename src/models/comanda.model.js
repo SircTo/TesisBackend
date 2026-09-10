@@ -52,10 +52,15 @@ async function actualizar(id, { tipoClienteId, descuentoTipoClientePorcentaje, o
   return rows[0] || null;
 }
 
-async function cambiarEstado(id, estado, exec = query) {
+// estadoEsperado (opcional) agrega una condición optimista (WHERE estado = $3)
+// para evitar doble-confirmación/doble-anulación concurrente: si otra llamada
+// ya cambió el estado, el UPDATE no afecta filas y se devuelve null.
+async function cambiarEstado(id, estado, exec = query, estadoEsperado = null) {
+  const params = estadoEsperado !== null ? [id, estado, estadoEsperado] : [id, estado];
+  const cond = estadoEsperado !== null ? 'WHERE id = $1 AND estado = $3' : 'WHERE id = $1';
   const { rows } = await exec(
-    `UPDATE comandas SET estado = $2, updated_at = now() WHERE id = $1 RETURNING ${CAMPOS}`,
-    [id, estado]
+    `UPDATE comandas SET estado = $2, updated_at = now() ${cond} RETURNING ${CAMPOS}`,
+    params
   );
   return rows[0] || null;
 }
