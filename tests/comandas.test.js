@@ -289,6 +289,7 @@ describe('/api/comandas', () => {
 
     it('200 anula una comanda abierta sin tocar stock ni materia prima', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.listarPorComanda.mockResolvedValue([]);
       const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
       expect(res.status).toBe(200);
       // La única llamada esperada viene de obtener(id) al final de anular(), que
@@ -327,10 +328,6 @@ describe('/api/comandas', () => {
       productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
       avisoModel.buscarPendiente.mockResolvedValue(null);
       mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
-      // jest.clearAllMocks() (beforeEach) limpia el historial de llamadas pero no
-      // los mockResolvedValue ya fijados; se fija explícito para no heredar el
-      // valor del test anterior y simular de verdad la ausencia de snapshot.
-      recetaComandaDescuentoModel.listarPorComandaDetalle.mockResolvedValue(undefined);
       const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
       expect(res.status).toBe(200);
       expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
