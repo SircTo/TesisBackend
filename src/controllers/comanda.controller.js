@@ -55,6 +55,12 @@ const eliminarItem = asyncHandler(async (req, res) => {
   res.json(comanda);
 });
 
+// PATCH /api/comandas/:id/items/:itemId/entregar
+const entregarItem = asyncHandler(async (req, res) => {
+  const comanda = await comandaService.entregarItem(Number(req.params.id), Number(req.params.itemId), req.user.id);
+  res.json(comanda);
+});
+
 // PUT /api/comandas/:id
 const actualizar = asyncHandler(async (req, res) => {
   const cambios = validarActualizar(req.body);
@@ -81,4 +87,4 @@ const solicitarCuenta = asyncHandler(async (req, res) => {
   res.json(comanda);
 });
 
-module.exports = { listar, obtener, crear, agregarItem, actualizarCantidadItem, eliminarItem, actualizar, cambiarEstado, anular, solicitarCuenta };
+module.exports = { listar, obtener, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, cambiarEstado, anular, solicitarCuenta };

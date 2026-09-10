@@ -297,6 +297,97 @@ describe('/api/comandas', () => {
     });
   });
 
+  describe('entrega parcial', () => {
+    it('403 un jefe de cocina no puede entregar un ítem', async () => {
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', COCINA());
+      expect(res.status).toBe(403);
+    });
+
+    it('409 si la comanda no está en preparación', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(409);
+    });
+
+    it('404 si el ítem no pertenece a la comanda', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 2, entregado: false });
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(404);
+    });
+
+    it('409 si el ítem ya estaba entregado', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, entregado: true });
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(409);
+    });
+
+    it('200 entrega un ítem sin marcar la comanda como entregada si quedan otros pendientes', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, entregado: false });
+      detalleModel.todosEntregados.mockResolvedValue(false);
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 5, producto_id: 1, producto_nombre: 'Café', cantidad: 1, precio_unitario: 1000, descuento_porcentaje: '0', entregado: true },
+        { id: 6, producto_id: 2, producto_nombre: 'Té', cantidad: 1, precio_unitario: 900, descuento_porcentaje: '0', entregado: false },
+      ]);
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(200);
+      expect(detalleModel.marcarEntregado).toHaveBeenCalledWith(5, expect.any(Function));
+      expect(comandaModel.cambiarEstado).not.toHaveBeenCalled();
+    });
+
+    it('200 entrega el último ítem pendiente y transiciona la comanda a entregada', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 6, comanda_id: 1, entregado: false });
+      detalleModel.todosEntregados.mockResolvedValue(true);
+      comandaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'entregada' });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 5, producto_id: 1, producto_nombre: 'Café', cantidad: 1, precio_unitario: 1000, descuento_porcentaje: '0', entregado: true },
+        { id: 6, producto_id: 2, producto_nombre: 'Té', cantidad: 1, precio_unitario: 900, descuento_porcentaje: '0', entregado: true },
+      ]);
+      const res = await request(app)
+        .patch('/api/comandas/1/items/6/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(200);
+      expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'entregada', expect.any(Function), 'en_preparacion');
+    });
+
+    it('409 si la comanda cambió de estado concurrentemente al entregar el último ítem', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 6, comanda_id: 1, entregado: false });
+      detalleModel.todosEntregados.mockResolvedValue(true);
+      comandaModel.cambiarEstado.mockResolvedValue(null);
+      const res = await request(app)
+        .patch('/api/comandas/1/items/6/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(409);
+    });
+
+    it('200 la transición manual a entregada marca todos los ítems como entregados', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'entregada' });
+      detalleModel.listarPorComanda.mockResolvedValue([]);
+      const res = await request(app)
+        .patch('/api/comandas/1/estado')
+        .set('Authorization', GARZON())
+        .send({ estado: 'entregada' });
+      expect(res.status).toBe(200);
+      expect(detalleModel.marcarTodosEntregados).toHaveBeenCalledWith(1, expect.any(Function));
+      expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'entregada', expect.any(Function), 'en_preparacion');
+    });
+  });
+
   describe('solicitar cuenta', () => {
     it('200 marca la mesa como pagando para una comanda entregada', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'entregada', descuento_tipo_cliente_porcentaje: null });

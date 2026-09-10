@@ -182,6 +182,41 @@ async function eliminarItem(comandaId, itemId, actorId) {
   return obtener(comandaId);
 }
 
+// Entrega parcial (por ítem): marca un ítem como entregado; si era el último
+// pendiente, la comanda completa pasa a 'entregada' automáticamente.
+async function entregarItem(comandaId, itemId, actorId) {
+  const comanda = await comandaModel.buscarPorId(comandaId);
+  if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
+  if (comanda.estado !== 'en_preparacion') {
+    throw new ApiError(409, 'Solo se pueden entregar ítems de una comanda en preparación.');
+  }
+  const item = await detalleModel.buscarPorId(itemId);
+  if (!item || item.comanda_id !== comandaId) {
+    throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+  }
+  if (item.entregado) {
+    throw new ApiError(409, 'El ítem ya fue entregado.');
+  }
+
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    await detalleModel.marcarEntregado(itemId, exec);
+    const todos = await detalleModel.todosEntregados(comandaId, exec);
+    if (todos) {
+      const actualizada = await comandaModel.cambiarEstado(comandaId, 'entregada', exec, comanda.estado);
+      if (!actualizada) {
+        throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la entrega; volvé a intentarlo.');
+      }
+    }
+  });
+
+  await trazabilidad.registrar({
+    usuarioId: actorId, accion: 'entregar_item', entidad: 'comandas', entidadId: comandaId,
+    detalle: `Entregó un ítem de la comanda #${comandaId}`,
+  });
+  return obtener(comandaId);
+}
+
 // Editar comanda (solo abierta, RF_12): tipo de cliente y/o observaciones.
 async function actualizar(id, cambios, actorId) {
   const comanda = await comandaModel.buscarPorId(id);
@@ -287,7 +322,16 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
       }
     });
   } else {
-    await comandaModel.cambiarEstado(id, nuevoEstado);
+    await withTransaction(async (client) => {
+      const exec = (t, p) => client.query(t, p);
+      const actualizada = await comandaModel.cambiarEstado(id, nuevoEstado, exec, comanda.estado);
+      if (!actualizada) {
+        throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba; volvé a intentarlo.');
+      }
+      if (nuevoEstado === 'entregada') {
+        await detalleModel.marcarTodosEntregados(id, exec);
+      }
+    });
   }
 
   await trazabilidad.registrar({
@@ -385,4 +429,4 @@ async function solicitarCuenta(id, actorId) {
   return obtener(id);
 }
 
-module.exports = { obtener, listar, crear, agregarItem, actualizarCantidadItem, eliminarItem, actualizar, cambiarEstado, anular, solicitarCuenta };
+module.exports = { obtener, listar, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, cambiarEstado, anular, solicitarCuenta };
