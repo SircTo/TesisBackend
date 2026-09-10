@@ -320,6 +320,7 @@ describe('/api/comandas', () => {
         .patch('/api/comandas/1/items/5/entregar')
         .set('Authorization', GARZON());
       expect(res.status).toBe(404);
+      expect(detalleModel.marcarEntregado).not.toHaveBeenCalled();
     });
 
     it('409 si el ítem ya estaba entregado', async () => {
@@ -385,6 +386,18 @@ describe('/api/comandas', () => {
       expect(res.status).toBe(200);
       expect(detalleModel.marcarTodosEntregados).toHaveBeenCalledWith(1, expect.any(Function));
       expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'entregada', expect.any(Function), 'en_preparacion');
+    });
+
+    it('toma un lock sobre la comanda antes de marcar el ítem entregado', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, entregado: false });
+      detalleModel.todosEntregados.mockResolvedValue(false);
+      detalleModel.listarPorComanda.mockResolvedValue([]);
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(200);
+      expect(comandaModel.bloquearPorId).toHaveBeenCalledWith(1, expect.any(Function));
     });
   });
 

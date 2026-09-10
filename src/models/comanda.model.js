@@ -65,6 +65,13 @@ async function cambiarEstado(id, estado, exec = query, estadoEsperado = null) {
   return rows[0] || null;
 }
 
+// Bloquea la fila de la comanda dentro de una transacción (SELECT ... FOR UPDATE),
+// para serializar entregas concurrentes de distintos ítems de la misma comanda.
+async function bloquearPorId(id, exec = query) {
+  const { rows } = await exec(`SELECT ${CAMPOS} FROM comandas WHERE id = $1 FOR UPDATE`, [id]);
+  return rows[0] || null;
+}
+
 // Cuenta comandas que aún no terminaron su ciclo (ni pagadas ni anuladas) —
 // es decir, con dinero pendiente de cobrar. Usado para bloquear el cierre de caja.
 async function contarActivas() {
@@ -74,4 +81,4 @@ async function contarActivas() {
   return rows[0].total;
 }
 
-module.exports = { crear, buscarPorId, listar, actualizar, cambiarEstado, contarActivas };
+module.exports = { crear, buscarPorId, listar, actualizar, cambiarEstado, bloquearPorId, contarActivas };

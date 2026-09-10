@@ -200,6 +200,7 @@ async function entregarItem(comandaId, itemId, actorId) {
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
+    await comandaModel.bloquearPorId(comandaId, exec);
     await detalleModel.marcarEntregado(itemId, exec);
     const todos = await detalleModel.todosEntregados(comandaId, exec);
     if (todos) {
