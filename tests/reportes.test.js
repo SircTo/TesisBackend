@@ -53,11 +53,13 @@ describe('/api/reportes', () => {
     reporteModel.ingresos.mockResolvedValue({
       resumen: { cantidad_ventas: 2, ingresos_totales: 10000, propinas_totales: 1000 },
       por_tipo_pago: [{ tipo_pago: 'efectivo', monto: 6000 }, { tipo_pago: 'tarjeta', monto: 4000 }],
+      por_usuario: [{ usuario_id: 1, usuario: 'Garzón Uno', cantidad_ventas: 2, propinas: 1000 }],
     });
     const res = await request(app).get('/api/reportes/ingresos').set('Authorization', ADMIN());
     expect(res.status).toBe(200);
     expect(res.body.resumen.ingresos_totales).toBe(10000);
     expect(res.body.por_tipo_pago).toHaveLength(2);
+    expect(res.body.por_usuario).toEqual([{ usuario_id: 1, usuario: 'Garzón Uno', cantidad_ventas: 2, propinas: 1000 }]);
   });
 
   it('200 stock actual paginado', async () => {

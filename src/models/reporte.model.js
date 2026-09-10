@@ -92,7 +92,19 @@ async function ingresos({ desde, hasta } = {}) {
     paramsP
   );
 
-  return { resumen: resumenRows[0], por_tipo_pago: porTipoPago };
+  // Desglose de propinas por garzón/usuario (mismos filtros de fecha que el resumen).
+  const { rows: porUsuario } = await query(
+    `SELECT v.usuario_id, u.nombre AS usuario,
+            COUNT(*)::int AS cantidad_ventas,
+            COALESCE(SUM(v.propina), 0)::int AS propinas
+     FROM ventas v JOIN usuarios u ON u.id = v.usuario_id
+     ${where}
+     GROUP BY v.usuario_id, u.nombre
+     ORDER BY propinas DESC`,
+    params
+  );
+
+  return { resumen: resumenRows[0], por_tipo_pago: porTipoPago, por_usuario: porUsuario };
 }
 
 // Stock actual de productos activos, paginado (RF_23, IS_03).
