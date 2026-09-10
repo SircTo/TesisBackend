@@ -142,4 +142,8 @@ async function revisarInventario(items, actorId) {
   return { corregidos: afectados.length };
 }
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisarInventario };
+async function porVencer() {
+  return productoModel.porVencer();
+}
+
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisarInventario, porVencer };

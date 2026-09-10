@@ -89,6 +89,67 @@ describe('/api/productos', () => {
     expect(res.status).toBe(400);
   });
 
+  it('201 crea un producto con fecha de caducidad', async () => {
+    productoModel.crear.mockResolvedValue({
+      id: 1, nombre: 'Yogurt', precio: 1200, stock: 0, stock_minimo: 0,
+      disponibilidad: true, area: 'barra', estado: 'activo', fecha_caducidad: '2026-10-01',
+    });
+    avisoModel.buscarPendiente.mockResolvedValue(null);
+    const res = await request(app)
+      .post('/api/productos')
+      .set('Authorization', COCINA())
+      .send({ nombre: 'Yogurt', precio: 1200, area: 'barra', fecha_caducidad: '2026-10-01' });
+    expect(res.status).toBe(201);
+    expect(productoModel.crear).toHaveBeenCalledWith(
+      expect.objectContaining({ fechaCaducidad: '2026-10-01' }),
+      expect.any(Function)
+    );
+  });
+
+  it('400 al crear con fecha_caducidad en formato inválido', async () => {
+    const res = await request(app)
+      .post('/api/productos')
+      .set('Authorization', COCINA())
+      .send({ nombre: 'Yogurt', precio: 1200, area: 'barra', fecha_caducidad: '01/10/2026' });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 al actualizar con fecha_caducidad en formato inválido', async () => {
+    productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Yogurt' });
+    const res = await request(app)
+      .put('/api/productos/1')
+      .set('Authorization', COCINA())
+      .send({ fecha_caducidad: 'no-es-fecha' });
+    expect(res.status).toBe(400);
+  });
+
+  it('200 borra la fecha de caducidad enviando null', async () => {
+    productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Yogurt' });
+    productoModel.actualizar.mockResolvedValue({ id: 1, nombre: 'Yogurt', fecha_caducidad: null });
+    const res = await request(app)
+      .put('/api/productos/1')
+      .set('Authorization', COCINA())
+      .send({ fecha_caducidad: null });
+    expect(res.status).toBe(200);
+    expect(productoModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ fechaCaducidad: null }));
+  });
+
+  describe('GET /por-vencer', () => {
+    it('403 un garzón no puede ver los productos por vencer', async () => {
+      const res = await request(app).get('/api/productos/por-vencer').set('Authorization', GARZON());
+      expect(res.status).toBe(403);
+    });
+
+    it('200 el jefe de cocina ve los productos por vencer', async () => {
+      productoModel.porVencer.mockResolvedValue([
+        { id: 1, nombre: 'Yogurt', fecha_caducidad: '2026-09-12', vencido: false },
+      ]);
+      const res = await request(app).get('/api/productos/por-vencer').set('Authorization', COCINA());
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+    });
+  });
+
   describe('POST /:id/stock (ajuste de stock)', () => {
     it('400 si cantidad es 0', async () => {
       productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', stock: 10, stock_minimo: 5 });

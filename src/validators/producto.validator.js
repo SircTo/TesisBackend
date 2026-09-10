@@ -7,6 +7,7 @@ const ESTADOS = ['activo', 'inactivo'];
 
 const esEnteroPositivo = (v) => Number.isInteger(v) && v > 0;
 const esEnteroNoNegativo = (v) => Number.isInteger(v) && v >= 0;
+const esFechaValida = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 
 function validarCrear(body = {}) {
   const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
@@ -29,6 +30,9 @@ function validarCrear(body = {}) {
   if (body.disponibilidad !== undefined && typeof body.disponibilidad !== 'boolean') {
     throw new ApiError(400, 'disponibilidad debe ser booleano (true/false).');
   }
+  if (body.fecha_caducidad !== undefined && body.fecha_caducidad !== null && !esFechaValida(body.fecha_caducidad)) {
+    throw new ApiError(400, 'fecha_caducidad debe tener el formato AAAA-MM-DD.');
+  }
   return {
     nombre,
     categoriaId: body.categoria_id,
@@ -37,6 +41,7 @@ function validarCrear(body = {}) {
     stockMinimo: body.stock_minimo,
     disponibilidad: body.disponibilidad,
     area: body.area,
+    fechaCaducidad: body.fecha_caducidad,
   };
 }
 
@@ -70,6 +75,12 @@ function validarActualizar(body = {}) {
   if (body.estado !== undefined) {
     if (!ESTADOS.includes(body.estado)) throw new ApiError(400, `El estado debe ser uno de: ${ESTADOS.join(', ')}.`);
     cambios.estado = body.estado;
+  }
+  if (body.fecha_caducidad !== undefined) {
+    if (body.fecha_caducidad !== null && !esFechaValida(body.fecha_caducidad)) {
+      throw new ApiError(400, 'fecha_caducidad debe tener el formato AAAA-MM-DD.');
+    }
+    cambios.fechaCaducidad = body.fecha_caducidad; // null explícito = borrar la fecha
   }
   if (Object.keys(cambios).length === 0) {
     throw new ApiError(400, 'No se enviaron cambios para actualizar.');

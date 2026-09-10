@@ -58,6 +58,11 @@ const revisar = asyncHandler(async (req, res) => {
   res.json(resultado);
 });
 
+// GET /api/productos/por-vencer
+const porVencer = asyncHandler(async (req, res) => {
+  res.json(await productoService.porVencer());
+});
+
 // GET /api/productos/:id/receta
 const obtenerReceta = asyncHandler(async (req, res) => {
   res.json(await recetaProductoService.obtener(Number(req.params.id)));
@@ -70,4 +75,4 @@ const guardarReceta = asyncHandler(async (req, res) => {
   res.json(receta);
 });
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar, obtenerReceta, guardarReceta };
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar, obtenerReceta, guardarReceta, porVencer };

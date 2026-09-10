@@ -17,6 +17,9 @@ router.get('/', ctrl.listar);
 router.get('/configuracion', ctrl.obtenerConfiguracion);
 router.put('/configuracion', authorize('administrador'), ctrl.actualizarConfiguracion);
 
+// Por vencer (fecha_caducidad): mismo motivo de orden que "/configuracion".
+router.get('/por-vencer', authorize('jefe_cocina', 'administrador'), ctrl.porVencer);
+
 router.get('/:id', ctrl.obtener);
 router.get('/:id/movimientos', ctrl.historialStock);
 

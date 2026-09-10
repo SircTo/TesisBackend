@@ -11,6 +11,11 @@ router.use(authenticate);
 
 // Lectura: cualquier usuario autenticado.
 router.get('/', ctrl.listar);
+
+// Por vencer (fecha_caducidad): jefe de cocina y administrador — DEBE ir
+// antes de "/:id" (mismo verbo GET), si no Express toma "por-vencer" como el :id.
+router.get('/por-vencer', authorize('jefe_cocina', 'administrador'), ctrl.porVencer);
+
 router.get('/:id', ctrl.obtener);
 router.get('/:id/movimientos', ctrl.historialStock);
 router.get('/:id/receta', ctrl.obtenerReceta);

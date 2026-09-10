@@ -79,6 +79,41 @@ describe('/api/materias-primas', () => {
     expect(res.body).toMatchObject({ nombre: 'Harina', stock: 10 });
   });
 
+  it('400 al crear con fecha_caducidad en formato inválido', async () => {
+    const res = await request(app)
+      .post('/api/materias-primas')
+      .set('Authorization', COCINA())
+      .send({ nombre: 'Leche', unidad_medida: 'litros', fecha_caducidad: '10-09-2026' });
+    expect(res.status).toBe(400);
+  });
+
+  it('200 borra la fecha de caducidad de una materia prima enviando null', async () => {
+    materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Leche' });
+    materiaPrimaModel.actualizar.mockResolvedValue({ id: 1, nombre: 'Leche', fecha_caducidad: null });
+    const res = await request(app)
+      .put('/api/materias-primas/1')
+      .set('Authorization', COCINA())
+      .send({ fecha_caducidad: null });
+    expect(res.status).toBe(200);
+    expect(materiaPrimaModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ fechaCaducidad: null }));
+  });
+
+  describe('GET /por-vencer', () => {
+    it('403 un garzón no puede ver las materias primas por vencer', async () => {
+      const res = await request(app).get('/api/materias-primas/por-vencer').set('Authorization', GARZON());
+      expect(res.status).toBe(403);
+    });
+
+    it('200 el jefe de cocina ve las materias primas por vencer', async () => {
+      materiaPrimaModel.porVencer.mockResolvedValue([
+        { id: 1, nombre: 'Leche', fecha_caducidad: '2026-09-12', vencido: false },
+      ]);
+      const res = await request(app).get('/api/materias-primas/por-vencer').set('Authorization', COCINA());
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+    });
+  });
+
   describe('POST /:id/stock (ajuste de stock)', () => {
     it('400 si cantidad es 0', async () => {
       materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Harina', stock: 10, stock_minimo: 5 });

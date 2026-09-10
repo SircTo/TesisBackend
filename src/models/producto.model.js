@@ -3,7 +3,12 @@
 const { query } = require('../config/db');
 
 const CAMPOS =
-  'id, nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, estado, created_at';
+  'id, nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, estado, fecha_caducidad, created_at';
+
+// Umbral fijo (no configurable, YAGNI): con cuántos días de anticipación se
+// considera "por vencer" un producto. No hay tabla de avisos ni tarea
+// programada para esto — se calcula al vuelo en cada consulta.
+const DIAS_AVISO_CADUCIDAD = 7;
 
 /**
  * Lista productos con filtros opcionales (categoriaId, area, disponibilidad, estado, nombre).
@@ -59,18 +64,18 @@ async function buscarPorId(id) {
 }
 
 // exec permite ejecutar dentro de una transacción (recibe client.query).
-async function crear({ nombre, categoriaId, precio, stock, stockMinimo, disponibilidad, area }, exec = query) {
+async function crear({ nombre, categoriaId, precio, stock, stockMinimo, disponibilidad, area, fechaCaducidad }, exec = query) {
   const { rows } = await exec(
-    `INSERT INTO productos (nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area)
-     VALUES ($1, $2, $3, COALESCE($4, 0), COALESCE($5, 0), COALESCE($6, true), $7)
+    `INSERT INTO productos (nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, fecha_caducidad)
+     VALUES ($1, $2, $3, COALESCE($4, 0), COALESCE($5, 0), COALESCE($6, true), $7, $8)
      RETURNING ${CAMPOS}`,
-    [nombre, categoriaId || null, precio, stock ?? null, stockMinimo ?? null, disponibilidad ?? null, area]
+    [nombre, categoriaId || null, precio, stock ?? null, stockMinimo ?? null, disponibilidad ?? null, area, fechaCaducidad || null]
   );
   return rows[0];
 }
 
 // Actualiza datos del producto SIN tocar el stock (el stock se ajusta aparte, RF_17).
-async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, disponibilidad, area, estado }) {
+async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, disponibilidad, area, estado, fechaCaducidad }) {
   const { rows } = await query(
     `UPDATE productos SET
        nombre         = COALESCE($2, nombre),
@@ -79,12 +84,34 @@ async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, dispon
        stock_minimo   = COALESCE($5, stock_minimo),
        disponibilidad = COALESCE($6, disponibilidad),
        area           = COALESCE($7, area),
-       estado         = COALESCE($8, estado)
+       estado         = COALESCE($8, estado),
+       fecha_caducidad = CASE WHEN $9 THEN $10 ELSE fecha_caducidad END
      WHERE id = $1
      RETURNING ${CAMPOS}`,
-    [id, nombre || null, categoriaId || null, precio ?? null, stockMinimo ?? null, disponibilidad ?? null, area || null, estado || null]
+    [
+      id, nombre || null, categoriaId || null, precio ?? null, stockMinimo ?? null,
+      disponibilidad ?? null, area || null, estado || null,
+      fechaCaducidad !== undefined, fechaCaducidad || null,
+    ]
   );
   return rows[0] || null;
+}
+
+/**
+ * Productos activos con fecha_caducidad dentro del umbral (o ya vencida).
+ * No hay tabla de avisos: se calcula al vuelo en cada llamada.
+ */
+async function porVencer() {
+  const { rows } = await query(
+    `SELECT ${CAMPOS}, (fecha_caducidad < CURRENT_DATE) AS vencido
+     FROM productos
+     WHERE estado = 'activo'
+       AND fecha_caducidad IS NOT NULL
+       AND fecha_caducidad <= CURRENT_DATE + $1::int
+     ORDER BY fecha_caducidad`,
+    [DIAS_AVISO_CADUCIDAD]
+  );
+  return rows;
 }
 
 /**
@@ -101,4 +128,4 @@ async function ajustarStock(id, delta, exec = query) {
   return rows[0] || null;
 }
 
-module.exports = { listar, buscarPorId, crear, actualizar, ajustarStock };
+module.exports = { listar, buscarPorId, crear, actualizar, ajustarStock, porVencer };

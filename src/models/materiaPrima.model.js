@@ -2,7 +2,12 @@
 
 const { query } = require('../config/db');
 
-const CAMPOS = 'id, nombre, unidad_medida, stock, stock_minimo, estado, created_at';
+const CAMPOS = 'id, nombre, unidad_medida, stock, stock_minimo, estado, fecha_caducidad, created_at';
+
+// Umbral fijo (no configurable, YAGNI), mismo criterio que productos: con
+// cuántos días de anticipación se considera "por vencer". Se calcula al
+// vuelo en cada consulta, sin tabla de avisos ni tarea programada.
+const DIAS_AVISO_CADUCIDAD = 7;
 
 // Las columnas NUMERIC de pg llegan como string en JS (para no perder precisión);
 // se convierten explícitamente a number para que el resto del código pueda operar
@@ -50,29 +55,47 @@ async function buscarPorId(id) {
 }
 
 // exec permite ejecutar dentro de una transacción (recibe client.query).
-async function crear({ nombre, unidadMedida, stock, stockMinimo }, exec = query) {
+async function crear({ nombre, unidadMedida, stock, stockMinimo, fechaCaducidad }, exec = query) {
   const { rows } = await exec(
-    `INSERT INTO materias_primas (nombre, unidad_medida, stock, stock_minimo)
-     VALUES ($1, $2, COALESCE($3, 0::numeric), COALESCE($4, 0::numeric))
+    `INSERT INTO materias_primas (nombre, unidad_medida, stock, stock_minimo, fecha_caducidad)
+     VALUES ($1, $2, COALESCE($3, 0::numeric), COALESCE($4, 0::numeric), $5)
      RETURNING ${CAMPOS}`,
-    [nombre, unidadMedida, stock ?? null, stockMinimo ?? null]
+    [nombre, unidadMedida, stock ?? null, stockMinimo ?? null, fechaCaducidad || null]
   );
   return mapear(rows[0]);
 }
 
 // Actualiza datos de la materia prima SIN tocar el stock (el stock se ajusta aparte).
-async function actualizar(id, { nombre, unidadMedida, stockMinimo, estado }) {
+async function actualizar(id, { nombre, unidadMedida, stockMinimo, estado, fechaCaducidad }) {
   const { rows } = await query(
     `UPDATE materias_primas SET
-       nombre        = COALESCE($2, nombre),
-       unidad_medida = COALESCE($3, unidad_medida),
-       stock_minimo  = COALESCE($4, stock_minimo),
-       estado        = COALESCE($5, estado)
+       nombre          = COALESCE($2, nombre),
+       unidad_medida   = COALESCE($3, unidad_medida),
+       stock_minimo    = COALESCE($4, stock_minimo),
+       estado          = COALESCE($5, estado),
+       fecha_caducidad = CASE WHEN $6 THEN $7 ELSE fecha_caducidad END
      WHERE id = $1
      RETURNING ${CAMPOS}`,
-    [id, nombre || null, unidadMedida || null, stockMinimo ?? null, estado || null]
+    [id, nombre || null, unidadMedida || null, stockMinimo ?? null, estado || null, fechaCaducidad !== undefined, fechaCaducidad || null]
   );
   return mapear(rows[0]);
+}
+
+/**
+ * Materias primas activas con fecha_caducidad dentro del umbral (o ya vencida).
+ * No hay tabla de avisos: se calcula al vuelo en cada llamada.
+ */
+async function porVencer() {
+  const { rows } = await query(
+    `SELECT ${CAMPOS}, (fecha_caducidad < CURRENT_DATE) AS vencido
+     FROM materias_primas
+     WHERE estado = 'activo'
+       AND fecha_caducidad IS NOT NULL
+       AND fecha_caducidad <= CURRENT_DATE + $1::int
+     ORDER BY fecha_caducidad`,
+    [DIAS_AVISO_CADUCIDAD]
+  );
+  return rows.map(mapear);
 }
 
 /**
@@ -89,4 +112,4 @@ async function ajustarStock(id, delta, exec = query) {
   return mapear(rows[0]);
 }
 
-module.exports = { listar, buscarPorId, crear, actualizar, ajustarStock };
+module.exports = { listar, buscarPorId, crear, actualizar, ajustarStock, porVencer };

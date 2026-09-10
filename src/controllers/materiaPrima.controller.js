@@ -45,6 +45,11 @@ const historialStock = asyncHandler(async (req, res) => {
   res.json(await materiaPrimaService.historialStock(Number(req.params.id), { page, pageSize }));
 });
 
+// GET /api/materias-primas/por-vencer
+const porVencer = asyncHandler(async (req, res) => {
+  res.json(await materiaPrimaService.porVencer());
+});
+
 // POST /api/materias-primas/revision  (revisión de inventario)
 const revisar = asyncHandler(async (req, res) => {
   const items = validarRevision(req.body);
@@ -63,4 +68,4 @@ const actualizarConfiguracion = asyncHandler(async (req, res) => {
   res.json(await configuracionMateriaPrimaService.actualizar(valor, req.user.id));
 });
 
-module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar, obtenerConfiguracion, actualizarConfiguracion };
+module.exports = { listar, obtener, crear, actualizar, ajustarStock, historialStock, revisar, obtenerConfiguracion, actualizarConfiguracion, porVencer };
