@@ -11,12 +11,15 @@ async function registrar({ comandaDetalleId, materiaPrimaId, cantidad }, exec = 
   );
 }
 
-async function listarPorComandaDetalle(comandaDetalleId, exec = query) {
+async function listarPorComandaDetalleIds(comandaDetalleIds, exec = query) {
+  if (comandaDetalleIds.length === 0) return [];
   const { rows } = await exec(
-    `SELECT materia_prima_id, cantidad FROM receta_comanda_descuento WHERE comanda_detalle_id = $1`,
-    [comandaDetalleId]
+    `SELECT comanda_detalle_id, materia_prima_id, cantidad
+     FROM receta_comanda_descuento
+     WHERE comanda_detalle_id = ANY($1)`,
+    [comandaDetalleIds]
   );
   return rows.map((r) => ({ ...r, cantidad: Number(r.cantidad) }));
 }
 
-module.exports = { registrar, listarPorComandaDetalle };
+module.exports = { registrar, listarPorComandaDetalleIds };
