@@ -335,6 +335,7 @@ describe('/api/comandas', () => {
     it('200 entrega un ítem sin marcar la comanda como entregada si quedan otros pendientes', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
       detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, entregado: false });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       detalleModel.todosEntregados.mockResolvedValue(false);
       detalleModel.listarPorComanda.mockResolvedValue([
         { id: 5, producto_id: 1, producto_nombre: 'Café', cantidad: 1, precio_unitario: 1000, descuento_porcentaje: '0', entregado: true },
@@ -351,6 +352,7 @@ describe('/api/comandas', () => {
     it('200 entrega el último ítem pendiente y transiciona la comanda a entregada', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
       detalleModel.buscarPorId.mockResolvedValue({ id: 6, comanda_id: 1, entregado: false });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       detalleModel.todosEntregados.mockResolvedValue(true);
       comandaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'entregada' });
       detalleModel.listarPorComanda.mockResolvedValue([
@@ -367,12 +369,24 @@ describe('/api/comandas', () => {
     it('409 si la comanda cambió de estado concurrentemente al entregar el último ítem', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
       detalleModel.buscarPorId.mockResolvedValue({ id: 6, comanda_id: 1, entregado: false });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       detalleModel.todosEntregados.mockResolvedValue(true);
       comandaModel.cambiarEstado.mockResolvedValue(null);
       const res = await request(app)
         .patch('/api/comandas/1/items/6/entregar')
         .set('Authorization', GARZON());
       expect(res.status).toBe(409);
+    });
+
+    it('409 si la comanda fue anulada justo antes de tomar el lock', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, entregado: false });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'anulada' });
+      const res = await request(app)
+        .patch('/api/comandas/1/items/5/entregar')
+        .set('Authorization', GARZON());
+      expect(res.status).toBe(409);
+      expect(detalleModel.marcarEntregado).not.toHaveBeenCalled();
     });
 
     it('200 la transición manual a entregada marca todos los ítems como entregados', async () => {
@@ -391,6 +405,7 @@ describe('/api/comandas', () => {
     it('toma un lock sobre la comanda antes de marcar el ítem entregado', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
       detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, entregado: false });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       detalleModel.todosEntregados.mockResolvedValue(false);
       detalleModel.listarPorComanda.mockResolvedValue([]);
       const res = await request(app)

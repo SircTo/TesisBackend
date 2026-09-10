@@ -200,11 +200,25 @@ async function entregarItem(comandaId, itemId, actorId) {
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
-    await comandaModel.bloquearPorId(comandaId, exec);
+    // Re-validar bajo el lock: el estado pudo cambiar (ej. anulación concurrente)
+    // entre las lecturas de arriba y este punto.
+    // No escalar a un lock explícito sobre la fila del ítem: la confirmación
+    // (cambiarEstado → en_preparacion) toma un FOR KEY SHARE implícito sobre
+    // comanda_detalle (vía la FK de receta_comanda_descuento) en orden inverso
+    // a este; es seguro solo porque UPDATE ... SET entregado no necesita más
+    // que FOR NO KEY UPDATE, que no conflictúa con KEY SHARE.
+    const bloqueada = await comandaModel.bloquearPorId(comandaId, exec);
+    if (!bloqueada || bloqueada.estado !== 'en_preparacion') {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la entrega; volvé a intentarlo.');
+    }
+    const itemActual = await detalleModel.buscarPorId(itemId, exec);
+    if (!itemActual || itemActual.entregado) {
+      throw new ApiError(409, 'El ítem ya fue entregado.');
+    }
     await detalleModel.marcarEntregado(itemId, exec);
     const todos = await detalleModel.todosEntregados(comandaId, exec);
     if (todos) {
-      const actualizada = await comandaModel.cambiarEstado(comandaId, 'entregada', exec, comanda.estado);
+      const actualizada = await comandaModel.cambiarEstado(comandaId, 'entregada', exec, bloqueada.estado);
       if (!actualizada) {
         throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la entrega; volvé a intentarlo.');
       }

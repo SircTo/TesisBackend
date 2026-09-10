@@ -15,8 +15,8 @@ async function listarPorComanda(comandaId) {
   return rows;
 }
 
-async function buscarPorId(id) {
-  const { rows } = await query(
+async function buscarPorId(id, exec = query) {
+  const { rows } = await exec(
     `SELECT id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones, entregado
      FROM comanda_detalle WHERE id = $1`,
     [id]
