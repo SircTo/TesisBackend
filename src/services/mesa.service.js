@@ -60,7 +60,8 @@ async function actualizar(id, cambios, actorId) {
 
   let mesaActualizada;
   try {
-    mesaActualizada = await mesaModel.actualizar(id, cambios);
+    const limpiarPosicion = cambios.zonaId !== undefined && cambios.zonaId !== mesa.zona_id;
+    mesaActualizada = await mesaModel.actualizar(id, { ...cambios, limpiarPosicion });
   } catch (err) {
     if (err.code === UNIQUE_VIOLATION) {
       throw new ApiError(409, 'Ya existe una mesa con ese número en la zona.');

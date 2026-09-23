@@ -2,7 +2,7 @@
 
 const { query } = require('../config/db');
 
-const CAMPOS = 'id, numero, zona_id, estado, activa';
+const CAMPOS = 'id, numero, zona_id, estado, activa, pos_col, pos_fila';
 
 /**
  * Lista mesas; si se entrega zonaId, filtra por esa zona.
@@ -34,16 +34,19 @@ async function crear({ numero, zonaId, estado }) {
   return rows[0];
 }
 
-async function actualizar(id, { numero, zonaId, estado, activa }) {
+// limpiarPosicion: la mesa cambió de zona y su celda del plano anterior ya no aplica.
+async function actualizar(id, { numero, zonaId, estado, activa, limpiarPosicion }) {
   const { rows } = await query(
     `UPDATE mesas SET
-       numero  = COALESCE($2, numero),
-       zona_id = COALESCE($3, zona_id),
-       estado  = COALESCE($4, estado),
-       activa  = COALESCE($5, activa)
+       numero   = COALESCE($2, numero),
+       zona_id  = COALESCE($3, zona_id),
+       estado   = COALESCE($4, estado),
+       activa   = COALESCE($5, activa),
+       pos_col  = CASE WHEN $6 THEN NULL ELSE pos_col END,
+       pos_fila = CASE WHEN $6 THEN NULL ELSE pos_fila END
      WHERE id = $1
      RETURNING ${CAMPOS}`,
-    [id, numero || null, zonaId || null, estado || null, activa ?? null]
+    [id, numero || null, zonaId || null, estado || null, activa ?? null, limpiarPosicion === true]
   );
   return rows[0] || null;
 }
@@ -75,6 +78,22 @@ async function activarTodasDeZona(zonaId, exec = query) {
   return rows;
 }
 
+// Plano de la zona (ver zona.service.guardarPlano): se deja toda la zona sin
+// ubicar y luego se asigna la celda de cada mesa enviada, en la misma transacción.
+async function limpiarPosicionesDeZona(zonaId, exec = query) {
+  await exec('UPDATE mesas SET pos_col = NULL, pos_fila = NULL WHERE zona_id = $1', [zonaId]);
+}
+
+async function actualizarPosicion(id, zonaId, col, fila, exec = query) {
+  const { rows } = await exec(
+    `UPDATE mesas SET pos_col = $3, pos_fila = $4
+     WHERE id = $1 AND zona_id = $2
+     RETURNING ${CAMPOS}`,
+    [id, zonaId, col, fila]
+  );
+  return rows[0] || null;
+}
+
 module.exports = {
   listar,
   buscarPorId,
@@ -83,4 +102,6 @@ module.exports = {
   cambiarEstado,
   desactivarTodasDeZona,
   activarTodasDeZona,
+  limpiarPosicionesDeZona,
+  actualizarPosicion,
 };

@@ -112,4 +112,40 @@ describe('/api/mesas', () => {
       .send({ activa: 'si' });
     expect(res.status).toBe(400);
   });
+  it('limpia la posición en el plano al cambiar la mesa de zona', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({
+      id: 1, numero: 3, zona_id: 1, estado: 'libre', activa: true, pos_col: 2, pos_fila: 0,
+    });
+    zonaModel.buscarPorId.mockResolvedValue({ id: 2, nombre: 'Terraza', estado: 'activo' });
+    mesaModel.actualizar.mockResolvedValue({
+      id: 1, numero: 3, zona_id: 2, estado: 'libre', activa: true, pos_col: null, pos_fila: null,
+    });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ zona_id: 2 });
+    expect(res.status).toBe(200);
+    expect(mesaModel.actualizar).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ zonaId: 2, limpiarPosicion: true })
+    );
+  });
+
+  it('conserva la posición en el plano si la mesa no cambia de zona', async () => {
+    mesaModel.buscarPorId.mockResolvedValue({
+      id: 1, numero: 3, zona_id: 1, estado: 'libre', activa: true, pos_col: 2, pos_fila: 0,
+    });
+    mesaModel.actualizar.mockResolvedValue({
+      id: 1, numero: 4, zona_id: 1, estado: 'libre', activa: true, pos_col: 2, pos_fila: 0,
+    });
+    const res = await request(app)
+      .put('/api/mesas/1')
+      .set('Authorization', ADMIN())
+      .send({ numero: 4 });
+    expect(res.status).toBe(200);
+    expect(mesaModel.actualizar).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ limpiarPosicion: false })
+    );
+  });
 });
