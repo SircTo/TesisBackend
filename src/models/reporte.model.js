@@ -64,6 +64,31 @@ async function productosMasVendidos({ desde, hasta, limite = 50 } = {}) {
   return rows;
 }
 
+const UNIDAD_POR_PERIODO = { diario: 'day', semanal: 'week', mensual: 'month' };
+
+// Ventas agrupadas por período (día/semana/mes). Se calcula al vuelo con
+// date_trunc en cada consulta: no hay tabla de agregados ni tarea programada.
+async function resumenPorPeriodo({ periodo, desde, hasta }) {
+  const unidad = UNIDAD_POR_PERIODO[periodo];
+  const cond = [];
+  const params = [unidad];
+  if (desde) { params.push(desde); cond.push(`created_at >= $${params.length}`); }
+  if (hasta) { params.push(hasta); cond.push(`created_at <= $${params.length}`); }
+  const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
+  const { rows } = await query(
+    `SELECT to_char(date_trunc($1, created_at), 'YYYY-MM-DD') AS etiqueta,
+            COUNT(*)::int AS cantidad_ventas,
+            COALESCE(SUM(total), 0)::int AS ingresos_totales,
+            COALESCE(SUM(propina), 0)::int AS propinas_totales
+     FROM ventas
+     ${where}
+     GROUP BY date_trunc($1, created_at)
+     ORDER BY date_trunc($1, created_at)`,
+    params
+  );
+  return rows;
+}
+
 // Ingresos totales y desglose por tipo de pago (RF_23, IS_05).
 async function ingresos({ desde, hasta } = {}) {
   const cond = [];
@@ -161,4 +186,4 @@ async function movimientos({ usuarioId, desde, hasta, page = 1, pageSize = 20 } 
   return { data: rows, total };
 }
 
-module.exports = { ventas, productosMasVendidos, ingresos, stockActual, movimientos };
+module.exports = { ventas, productosMasVendidos, ingresos, resumenPorPeriodo, stockActual, movimientos };

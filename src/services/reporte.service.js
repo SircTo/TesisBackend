@@ -13,6 +13,7 @@ module.exports = {
   ventas: (filtros) => paginado(reporteModel.ventas, filtros),
   productosMasVendidos: (filtros) => reporteModel.productosMasVendidos(filtros),
   ingresos: (filtros) => reporteModel.ingresos(filtros),
+  resumenPorPeriodo: (filtros) => reporteModel.resumenPorPeriodo(filtros),
   stockActual: (filtros) => paginado(reporteModel.stockActual, filtros),
   movimientos: (filtros) => paginado(reporteModel.movimientos, filtros),
 };

@@ -75,4 +75,34 @@ describe('/api/reportes', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(1);
   });
+
+  it('403 un garzón no puede ver el resumen por período', async () => {
+    const res = await request(app).get('/api/reportes/resumen?periodo=diario').set('Authorization', GARZON());
+    expect(res.status).toBe(403);
+  });
+
+  it('400 si periodo no es válido', async () => {
+    const res = await request(app).get('/api/reportes/resumen?periodo=anual').set('Authorization', ADMIN());
+    expect(res.status).toBe(400);
+  });
+
+  it('400 si falta periodo', async () => {
+    const res = await request(app).get('/api/reportes/resumen').set('Authorization', ADMIN());
+    expect(res.status).toBe(400);
+  });
+
+  it('200 resumen agrupado por período', async () => {
+    reporteModel.resumenPorPeriodo.mockResolvedValue([
+      { etiqueta: '2026-09-01', cantidad_ventas: 3, ingresos_totales: 15000, propinas_totales: 1500 },
+      { etiqueta: '2026-09-02', cantidad_ventas: 5, ingresos_totales: 22000, propinas_totales: 2000 },
+    ]);
+    const res = await request(app)
+      .get('/api/reportes/resumen?periodo=diario&desde=2026-09-01&hasta=2026-09-02')
+      .set('Authorization', ADMIN());
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(2);
+    expect(reporteModel.resumenPorPeriodo).toHaveBeenCalledWith({
+      periodo: 'diario', desde: '2026-09-01', hasta: '2026-09-02T23:59:59.999',
+    });
+  });
 });

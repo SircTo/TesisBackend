@@ -3,6 +3,7 @@
 const ApiError = require('../utils/apiError');
 
 const AREAS = ['cocina', 'barra'];
+const PERIODOS = ['diario', 'semanal', 'mensual'];
 const esEnteroPositivo = (v) => Number.isInteger(v) && v > 0;
 
 function parseFecha(valor, nombre, finDelDia = false) {
@@ -55,6 +56,17 @@ function validarRango(q = {}) {
   };
 }
 
+function validarResumen(q = {}) {
+  if (!PERIODOS.includes(q.periodo)) {
+    throw new ApiError(400, `periodo debe ser uno de: ${PERIODOS.join(', ')}.`);
+  }
+  return {
+    periodo: q.periodo,
+    desde: parseFecha(q.desde, 'desde'),
+    hasta: parseFecha(q.hasta, 'hasta', true),
+  };
+}
+
 function validarFiltrosMovimientos(q = {}) {
   return {
     usuarioId: parseIdOpcional(q.usuario_id, 'usuario_id'),
@@ -76,6 +88,7 @@ function validarFiltrosStock(q = {}) {
 module.exports = {
   validarFiltrosVentas,
   validarRango,
+  validarResumen,
   validarFiltrosMovimientos,
   validarFiltrosStock,
 };

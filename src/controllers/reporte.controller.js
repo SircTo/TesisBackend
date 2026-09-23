@@ -29,4 +29,9 @@ const movimientos = asyncHandler(async (req, res) => {
   res.json(await reporteService.movimientos(V.validarFiltrosMovimientos(req.query)));
 });
 
-module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos };
+// GET /api/reportes/resumen
+const resumen = asyncHandler(async (req, res) => {
+  res.json(await reporteService.resumenPorPeriodo(V.validarResumen(req.query)));
+});
+
+module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos, resumen };
