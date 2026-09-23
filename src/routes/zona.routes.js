@@ -15,5 +15,6 @@ router.get('/', ctrl.listar);
 router.get('/:id', ctrl.obtener);
 router.post('/', authorize('administrador'), ctrl.crear);
 router.put('/:id', authorize('administrador'), ctrl.actualizar);
+router.put('/:id/plano', authorize('administrador'), ctrl.guardarPlano);
 
 module.exports = router;

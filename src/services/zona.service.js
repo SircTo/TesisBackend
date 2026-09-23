@@ -84,4 +84,41 @@ async function actualizar(id, cambios, actorId) {
   return zona;
 }
 
-module.exports = { listar, obtener, crear, actualizar };
+// Código de PostgreSQL para violación de restricción única.
+const UNIQUE_VIOLATION = '23505';
+
+// Reescribe el plano completo de la zona: las mesas no enviadas (p. ej. las
+// inactivas, que el plano no muestra) quedan sin ubicar para no bloquear celdas.
+async function guardarPlano(zonaId, posiciones, actorId) {
+  const zona = await obtener(zonaId); // 404 si no existe
+  const idsZona = new Set((await mesaModel.listar(zonaId)).map((m) => m.id));
+  if (posiciones.some((p) => !idsZona.has(p.id))) {
+    throw new ApiError(400, 'Una o más mesas no pertenecen a esta zona.');
+  }
+
+  try {
+    await withTransaction(async (client) => {
+      const exec = (t, p) => client.query(t, p);
+      await mesaModel.limpiarPosicionesDeZona(zonaId, exec);
+      for (const p of posiciones) {
+        await mesaModel.actualizarPosicion(p.id, zonaId, p.col, p.fila, exec);
+      }
+    });
+  } catch (err) {
+    if (err.code === UNIQUE_VIOLATION) {
+      throw new ApiError(409, 'El plano cambió mientras lo editabas. Recarga e inténtalo de nuevo.');
+    }
+    throw err;
+  }
+
+  await trazabilidad.registrar({
+    usuarioId: actorId,
+    accion: 'modificar',
+    entidad: 'zonas',
+    entidadId: zonaId,
+    detalle: `Reordenó el plano de la zona "${zona.nombre}"`,
+  });
+  return mesaModel.listar(zonaId);
+}
+
+module.exports = { listar, obtener, crear, actualizar, guardarPlano };

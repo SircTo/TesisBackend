@@ -109,3 +109,87 @@ describe('/api/zonas', () => {
     expect(mesaModel.desactivarTodasDeZona).not.toHaveBeenCalled();
   });
 });
+
+describe('PUT /api/zonas/:id/plano', () => {
+  const ZONA = { id: 1, nombre: 'Salón', descripcion: null, estado: 'activo' };
+  const MESAS = [
+    { id: 1, numero: 1, zona_id: 1, estado: 'libre', activa: true, pos_col: 0, pos_fila: 0 },
+    { id: 2, numero: 2, zona_id: 1, estado: 'libre', activa: true, pos_col: 1, pos_fila: 0 },
+  ];
+  const guardar = (auth, body) =>
+    request(app).put('/api/zonas/1/plano').set('Authorization', auth).send(body);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    zonaModel.buscarPorId.mockResolvedValue(ZONA);
+    mesaModel.listar.mockResolvedValue(MESAS);
+  });
+
+  it('403 un garzón no puede modificar el plano', async () => {
+    const res = await guardar(GARZON(), { posiciones: [{ id: 1, col: 0, fila: 0 }] });
+    expect(res.status).toBe(403);
+  });
+
+  it('400 si no se envían posiciones', async () => {
+    const res = await guardar(ADMIN(), { posiciones: [] });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 si una coordenada es negativa o no es entera', async () => {
+    const neg = await guardar(ADMIN(), { posiciones: [{ id: 1, col: -1, fila: 0 }] });
+    const dec = await guardar(ADMIN(), { posiciones: [{ id: 1, col: 0, fila: 1.5 }] });
+    expect(neg.status).toBe(400);
+    expect(dec.status).toBe(400);
+  });
+
+  it('400 si una coordenada supera el máximo permitido', async () => {
+    const res = await guardar(ADMIN(), { posiciones: [{ id: 1, col: 100000, fila: 0 }] });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 si una mesa aparece dos veces', async () => {
+    const res = await guardar(ADMIN(), {
+      posiciones: [{ id: 1, col: 0, fila: 0 }, { id: 1, col: 1, fila: 0 }],
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('400 si dos mesas ocupan la misma celda', async () => {
+    const res = await guardar(ADMIN(), {
+      posiciones: [{ id: 1, col: 0, fila: 0 }, { id: 2, col: 0, fila: 0 }],
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('404 si la zona no existe', async () => {
+    zonaModel.buscarPorId.mockResolvedValue(null);
+    const res = await guardar(ADMIN(), { posiciones: [{ id: 1, col: 0, fila: 0 }] });
+    expect(res.status).toBe(404);
+  });
+
+  it('400 si una mesa no pertenece a la zona', async () => {
+    const res = await guardar(ADMIN(), { posiciones: [{ id: 99, col: 0, fila: 0 }] });
+    expect(res.status).toBe(400);
+    expect(mesaModel.actualizarPosicion).not.toHaveBeenCalled();
+  });
+
+  it('200 intercambia dos mesas, limpiando antes la zona completa', async () => {
+    const res = await guardar(ADMIN(), {
+      posiciones: [{ id: 1, col: 1, fila: 0 }, { id: 2, col: 0, fila: 0 }],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(2);
+    expect(mesaModel.limpiarPosicionesDeZona).toHaveBeenCalledWith(1, expect.any(Function));
+    expect(mesaModel.actualizarPosicion).toHaveBeenCalledWith(1, 1, 1, 0, expect.any(Function));
+    expect(mesaModel.actualizarPosicion).toHaveBeenCalledWith(2, 1, 0, 0, expect.any(Function));
+    expect(mesaModel.limpiarPosicionesDeZona.mock.invocationCallOrder[0]).toBeLessThan(
+      mesaModel.actualizarPosicion.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('409 si la base rechaza la celda por un cambio simultáneo', async () => {
+    mesaModel.actualizarPosicion.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: '23505' }));
+    const res = await guardar(ADMIN(), { posiciones: [{ id: 1, col: 3, fila: 0 }] });
+    expect(res.status).toBe(409);
+  });
+});

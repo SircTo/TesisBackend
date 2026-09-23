@@ -1,7 +1,7 @@
 'use strict';
 
 const zonaService = require('../services/zona.service');
-const { validarCrear, validarActualizar } = require('../validators/zona.validator');
+const { validarCrear, validarActualizar, validarPlano } = require('../validators/zona.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
 // GET /api/zonas
@@ -28,4 +28,10 @@ const actualizar = asyncHandler(async (req, res) => {
   res.json(zona);
 });
 
-module.exports = { listar, obtener, crear, actualizar };
+// PUT /api/zonas/:id/plano
+const guardarPlano = asyncHandler(async (req, res) => {
+  const posiciones = validarPlano(req.body);
+  res.json(await zonaService.guardarPlano(Number(req.params.id), posiciones, req.user.id));
+});
+
+module.exports = { listar, obtener, crear, actualizar, guardarPlano };
