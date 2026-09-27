@@ -127,8 +127,20 @@ async function agregarItem(comandaId, datos, actorId) {
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
+    // Mismo orden de lock que enviar()/entregarItem(): comanda primero, luego
+    // comanda_detalle. Cierra la carrera con un envío concurrente que ya haya
+    // hecho pasar la comanda a un estado no editable.
+    const bloqueada = await comandaModel.bloquearPorId(comandaId, exec);
+    if (!bloqueada || !ESTADOS_EDITABLES.includes(bloqueada.estado)) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se agregaba el producto; volvé a intentarlo.');
+    }
     if (existente) {
-      await detalleModel.actualizarCantidad(existente.id, cantidadTotal, exec);
+      // Guard adicional en la fila (envio_id IS NULL): si un envío concurrente
+      // ya asignó este ítem a un envío, el UPDATE no afecta filas.
+      const actualizado = await detalleModel.actualizarCantidad(existente.id, cantidadTotal, exec);
+      if (!actualizado) {
+        throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+      }
     } else {
       await detalleModel.agregar(
         {
@@ -144,7 +156,7 @@ async function agregarItem(comandaId, datos, actorId) {
     }
     // Una comanda entregada con productos nuevos vuelve a estar en preparación
     // (y la mesa deja de estar "pagando"): no se puede cobrar lo no enviado.
-    if (comanda.estado === 'entregada') {
+    if (bloqueada.estado === 'entregada') {
       const actualizada = await comandaModel.cambiarEstado(comandaId, 'en_preparacion', exec, 'entregada');
       if (!actualizada) {
         throw new ApiError(409, 'La comanda cambió de estado mientras se agregaba el producto; volvé a intentarlo.');
@@ -178,7 +190,13 @@ async function actualizarCantidadItem(comandaId, itemId, cantidad, actorId) {
   if (producto && producto.stock < cantidad) {
     throw new ApiError(409, 'Stock insuficiente para el producto.');
   }
-  await detalleModel.actualizarCantidad(itemId, cantidad);
+  // Guard adicional en la fila (envio_id IS NULL): si un envío concurrente ya
+  // asignó este ítem a un envío entre la lectura de arriba y este UPDATE, no
+  // afecta filas.
+  const actualizado = await detalleModel.actualizarCantidad(itemId, cantidad);
+  if (!actualizado) {
+    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+  }
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'modificar', entidad: 'comandas', entidadId: comandaId,
     detalle: `Ajustó la cantidad de un ítem de la comanda #${comandaId} a ${cantidad}`,
@@ -199,7 +217,13 @@ async function eliminarItem(comandaId, itemId, actorId) {
   if (item.envio_id !== null && item.envio_id !== undefined) {
     throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
   }
-  await detalleModel.eliminar(itemId);
+  // Guard adicional en la fila (envio_id IS NULL): si un envío concurrente ya
+  // asignó este ítem a un envío entre la lectura de arriba y este DELETE, no
+  // afecta filas.
+  const eliminado = await detalleModel.eliminar(itemId);
+  if (!eliminado) {
+    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+  }
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'quitar_item', entidad: 'comandas', entidadId: comandaId,
     detalle: `Quitó un ítem de la comanda #${comandaId}`,
@@ -388,12 +412,19 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
   if (!permitidas.includes(nuevoEstado)) {
     throw new ApiError(409, `No se puede pasar de "${comanda.estado}" a "${nuevoEstado}".`);
   }
-  if (await detalleModel.hayPorEnviar(id)) {
-    throw new ApiError(409, 'Hay productos por enviar; envíalos o quítalos antes de marcar la comanda como entregada.');
-  }
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
+    // Mismo orden de lock que enviar()/entregarItem(): comanda primero, luego
+    // comanda_detalle. Cierra la carrera con un agregarItem concurrente que
+    // inserte un ítem sin enviar justo antes de esta transición.
+    const bloqueada = await comandaModel.bloquearPorId(id, exec);
+    if (!bloqueada || bloqueada.estado !== comanda.estado) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba; volvé a intentarlo.');
+    }
+    if (await detalleModel.hayPorEnviar(id, exec)) {
+      throw new ApiError(409, 'Hay productos por enviar; envíalos o quítalos antes de marcar la comanda como entregada.');
+    }
     const actualizada = await comandaModel.cambiarEstado(id, nuevoEstado, exec, comanda.estado);
     if (!actualizada) {
       throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba; volvé a intentarlo.');
@@ -416,16 +447,24 @@ async function anular(id, actorId) {
     throw new ApiError(409, `No se puede anular una comanda en estado "${comanda.estado}".`);
   }
 
-  const stockDescontado = comanda.estado === 'en_preparacion' || comanda.estado === 'entregada';
-  // Solo lo enviado descontó stock: lo que seguía "por enviar" no se devuelve.
-  const items = stockDescontado
-    ? (await detalleModel.listarPorComanda(id)).filter((it) => it.envio_id !== null)
-    : [];
   const productosAfectados = [];
   const materiasPrimasAfectadas = [];
 
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
+    // Mismo orden de lock que enviar()/entregarItem(): comanda primero, luego
+    // comanda_detalle. Lee los ítems ya bajo el lock: si un segundo envío se
+    // coló justo antes (no cambia el estado de la comanda), igual queda
+    // incluido, y su stock se revierte correctamente.
+    const bloqueada = await comandaModel.bloquearPorId(id, exec);
+    if (!bloqueada || bloqueada.estado === 'pagada' || bloqueada.estado === 'anulada') {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la anulación; volvé a intentarlo.');
+    }
+    const stockDescontado = bloqueada.estado === 'en_preparacion' || bloqueada.estado === 'entregada';
+    // Solo lo enviado descontó stock: lo que seguía "por enviar" no se devuelve.
+    const items = stockDescontado
+      ? (await detalleModel.listarPorComanda(id, exec)).filter((it) => it.envio_id !== null)
+      : [];
 
     // Trae TODOS los snapshots necesarios en una sola consulta (evita N+1) y los
     // agrupa por comanda_detalle_id en memoria.
@@ -466,7 +505,7 @@ async function anular(id, actorId) {
         if (mp) materiasPrimasAfectadas.push(mp);
       }
     }
-    const actualizada = await comandaModel.cambiarEstado(id, 'anulada', exec, comanda.estado);
+    const actualizada = await comandaModel.cambiarEstado(id, 'anulada', exec, bloqueada.estado);
     if (!actualizada) {
       throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la anulación; volvé a intentarlo.');
     }

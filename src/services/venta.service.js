@@ -82,7 +82,13 @@ async function crear(datos, actorId) {
           exec
         );
       }
-      await comandaModel.cambiarEstado(datos.comandaId, 'pagada', exec);
+      // estadoEsperado='entregada' evita cobrar una comanda a la que, entre la
+      // lectura de arriba y este punto, se le agregó un ítem sin enviar (lo que
+      // la habría devuelto a 'en_preparacion').
+      const actualizada = await comandaModel.cambiarEstado(datos.comandaId, 'pagada', exec, 'entregada');
+      if (!actualizada) {
+        throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba el cobro; volvé a intentarlo.');
+      }
       await mesaModel.cambiarEstado(comanda.mesa_id, 'libre', exec);
       return v;
     });

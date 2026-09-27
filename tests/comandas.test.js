@@ -110,6 +110,7 @@ describe('/api/comandas', () => {
 
     it('201 permite agregar una segunda ronda a una comanda en preparación', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 3, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 3, estado: 'en_preparacion' });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
       detalleModel.buscarEnComandaPorProducto.mockResolvedValue(null);
       detalleModel.listarPorComanda.mockResolvedValue([]);
@@ -121,6 +122,7 @@ describe('/api/comandas', () => {
 
     it('201 agregar a una comanda entregada la devuelve a en_preparacion y la mesa a ocupada', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 3, estado: 'entregada', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 3, estado: 'entregada' });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
       detalleModel.buscarEnComandaPorProducto.mockResolvedValue(null);
       detalleModel.listarPorComanda.mockResolvedValue([]);
@@ -142,6 +144,7 @@ describe('/api/comandas', () => {
 
     it('201 al agregar un producto disponible con stock suficiente', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
       detalleModel.agregar.mockResolvedValue({ id: 1 });
       detalleModel.listarPorComanda.mockResolvedValue([
@@ -154,13 +157,25 @@ describe('/api/comandas', () => {
       expect(res.status).toBe(201);
       expect(res.body.resumen.total).toBe(2000);
     });
+
+    it('409 si la comanda cambió a un estado no editable justo antes de tomar el lock al agregar un ítem', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
+      detalleModel.buscarEnComandaPorProducto.mockResolvedValue(null);
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'pagada' });
+      const res = await request(app).post('/api/comandas/1/items').set('Authorization', GARZON()).send({ producto_id: 1, cantidad: 1 });
+      expect(res.status).toBe(409);
+      expect(detalleModel.agregar).not.toHaveBeenCalled();
+    });
   });
 
   describe('cantidad de ítems', () => {
     it('201 suma la cantidad si el producto ya está en la comanda', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
       detalleModel.buscarEnComandaPorProducto.mockResolvedValue({ id: 5, producto_id: 1, cantidad: 2 });
+      detalleModel.actualizarCantidad.mockResolvedValue({ id: 5, producto_id: 1, cantidad: 3 });
       detalleModel.listarPorComanda.mockResolvedValue([]);
       const res = await request(app)
         .post('/api/comandas/1/items')
@@ -170,10 +185,24 @@ describe('/api/comandas', () => {
       expect(detalleModel.actualizarCantidad).toHaveBeenCalledWith(5, 3, expect.any(Function));
     });
 
+    it('409 si el producto existente se envía justo antes de sumarle la cantidad (guard de concurrencia)', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
+      detalleModel.buscarEnComandaPorProducto.mockResolvedValue({ id: 5, producto_id: 1, cantidad: 2 });
+      detalleModel.actualizarCantidad.mockResolvedValue(null); // un envío concurrente ya lo marcó (envio_id ya no es NULL)
+      const res = await request(app)
+        .post('/api/comandas/1/items')
+        .set('Authorization', GARZON())
+        .send({ producto_id: 1, cantidad: 1 });
+      expect(res.status).toBe(409);
+    });
+
     it('200 cambia la cantidad de un ítem (PATCH)', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
       detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1 });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, stock: 10 });
+      detalleModel.actualizarCantidad.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, cantidad: 4 });
       detalleModel.listarPorComanda.mockResolvedValue([]);
       const res = await request(app)
         .patch('/api/comandas/1/items/5')
@@ -191,12 +220,29 @@ describe('/api/comandas', () => {
       expect(detalleModel.actualizarCantidad).not.toHaveBeenCalled();
     });
 
+    it('409 si el ítem se envía justo antes de aplicar el cambio de cantidad (guard de concurrencia)', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null });
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, stock: 10 });
+      detalleModel.actualizarCantidad.mockResolvedValue(null); // un envío concurrente ya lo marcó (envio_id ya no es NULL)
+      const res = await request(app).patch('/api/comandas/1/items/5').set('Authorization', GARZON()).send({ cantidad: 4 });
+      expect(res.status).toBe(409);
+    });
+
     it('409 al quitar un producto ya enviado', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: 50 });
       const res = await request(app).delete('/api/comandas/1/items/5').set('Authorization', GARZON());
       expect(res.status).toBe(409);
       expect(detalleModel.eliminar).not.toHaveBeenCalled();
+    });
+
+    it('409 si el ítem se envía justo antes de eliminarlo (guard de concurrencia)', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null });
+      detalleModel.eliminar.mockResolvedValue(false); // un envío concurrente ya lo marcó (envio_id ya no es NULL)
+      const res = await request(app).delete('/api/comandas/1/items/5').set('Authorization', GARZON());
+      expect(res.status).toBe(409);
     });
 
     it('409 al cambiar la cantidad si la comanda está pagada', async () => {
@@ -308,9 +354,19 @@ describe('/api/comandas', () => {
 
     it('409 marcar entregada con productos por enviar', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       detalleModel.hayPorEnviar.mockResolvedValue(true);
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'entregada' });
       expect(res.status).toBe(409);
+      expect(detalleModel.marcarTodosEntregados).not.toHaveBeenCalled();
+    });
+
+    it('409 si la comanda cambió de estado concurrentemente justo antes de tomar el lock al marcar entregada', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'entregada' }); // otra llamada ya la marcó entregada
+      const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'entregada' });
+      expect(res.status).toBe(409);
+      expect(detalleModel.hayPorEnviar).not.toHaveBeenCalled();
       expect(detalleModel.marcarTodosEntregados).not.toHaveBeenCalled();
     });
   });
@@ -417,6 +473,7 @@ describe('/api/comandas', () => {
 
     it('200 la transición manual a entregada marca todos los ítems como entregados', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       comandaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'entregada' });
       detalleModel.hayPorEnviar.mockResolvedValue(false);
       detalleModel.listarPorComanda.mockResolvedValue([]);
@@ -468,6 +525,7 @@ describe('/api/comandas', () => {
 
     it('200 anula una comanda abierta sin tocar stock ni materia prima', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'abierta' });
       detalleModel.listarPorComanda.mockResolvedValue([]);
       const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
       expect(res.status).toBe(200);
@@ -480,6 +538,7 @@ describe('/api/comandas', () => {
 
     it('200 anula una comanda confirmada: devuelve stock de producto y de materia prima según el snapshot', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
       detalleModel.listarPorComanda.mockResolvedValue([
         { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
       ]);
@@ -491,6 +550,8 @@ describe('/api/comandas', () => {
       mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
       const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
       expect(res.status).toBe(200);
+      // La lectura de ítems ocurre bajo el lock de la comanda (mismo orden que enviar/entregarItem).
+      expect(detalleModel.listarPorComanda).toHaveBeenCalledWith(1, expect.any(Function));
       expect(productoModel.ajustarStock).toHaveBeenCalledWith(1, 3, expect.any(Function));
       expect(materiaPrimaModel.ajustarStock).toHaveBeenCalledWith(5, 0.6, expect.any(Function));
       expect(movimientoMateriaPrimaModel.registrar).toHaveBeenCalledWith(
@@ -501,6 +562,7 @@ describe('/api/comandas', () => {
 
     it('200 anula una comanda confirmada sin snapshot (comanda anterior a esta fase) sin tocar materia prima', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
       detalleModel.listarPorComanda.mockResolvedValue([
         { id: 10, producto_id: 1, producto_nombre: 'Pastel de choclo', cantidad: 3, precio_unitario: 4000, descuento_porcentaje: '0' },
       ]);
@@ -514,6 +576,7 @@ describe('/api/comandas', () => {
 
     it('409 si la comanda cambió de estado concurrentemente mientras se anulaba', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
       detalleModel.listarPorComanda.mockResolvedValue([
         { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
       ]);
@@ -525,8 +588,17 @@ describe('/api/comandas', () => {
       expect(res.status).toBe(409);
     });
 
+    it('409 si la comanda ya fue pagada/anulada justo antes de tomar el lock al anular', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'pagada' });
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(409);
+      expect(productoModel.ajustarStock).not.toHaveBeenCalled();
+    });
+
     it('anular nunca vuelve a leer la receta actual del producto', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
       detalleModel.listarPorComanda.mockResolvedValue([
         { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0' },
       ]);
@@ -541,6 +613,7 @@ describe('/api/comandas', () => {
 
     it('200 anular devuelve stock solo de los productos enviados', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
       detalleModel.listarPorComanda.mockResolvedValue([
         { id: 10, producto_id: 1, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0', envio_id: 50 },
         { id: 11, producto_id: 2, producto_nombre: 'Té', cantidad: 3, precio_unitario: 900, descuento_porcentaje: '0', envio_id: null },
@@ -580,6 +653,7 @@ describe('/api/comandas', () => {
 
     jest.clearAllMocks();
     comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+    comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
     comandaModel.cambiarEstado.mockResolvedValue({ id: 1 });
     detalleModel.listarPorComanda.mockResolvedValue([{ ...item, envio_id: 50 }]);
     productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });

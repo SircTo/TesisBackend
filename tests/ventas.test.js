@@ -38,6 +38,11 @@ function comandaEntregadaTotal2000() {
 
 describe('/api/ventas', () => {
   beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    // Por defecto el cambio de estado a 'pagada' tiene éxito (sin conflicto de
+    // concurrencia); el test de 409 lo sobreescribe con mockResolvedValue(null).
+    comandaModel.cambiarEstado.mockResolvedValue({ id: 1 });
+  });
 
   it('401 sin token', async () => {
     const res = await request(app).post('/api/ventas').send({});
@@ -174,6 +179,19 @@ describe('/api/ventas', () => {
       .post('/api/ventas')
       .set('Authorization', GARZON())
       .send({ comanda_id: 1, pagos: [{ tipo_pago: 'efectivo', monto: 2000 }] });
+    expect(res.status).toBe(409);
+  });
+
+  it('409 si la comanda cambió de estado concurrentemente mientras se cobraba', async () => {
+    comandaEntregadaTotal2000();
+    cajaModel.buscarSesionAbierta.mockResolvedValue({ id: 7, estado: 'abierta', monto_inicial: 0 });
+    ventaModel.crear.mockResolvedValue({ id: 1, comanda_id: 1, total: 2000, propina: 0 });
+    comandaModel.cambiarEstado.mockResolvedValue(null); // otra llamada ya cambió el estado (ej. se agregó un ítem sin enviar)
+    const res = await request(app)
+      .post('/api/ventas')
+      .set('Authorization', GARZON())
+      .send({ comanda_id: 1, pagos: [{ tipo_pago: 'efectivo', monto: 2000 }] });
+    expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'pagada', expect.any(Function), 'entregada');
     expect(res.status).toBe(409);
   });
 });

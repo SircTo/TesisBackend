@@ -5,8 +5,8 @@ const { query } = require('../config/db');
 const CAMPOS = `id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones,
                 entregado, envio_id, listo, listo_at`;
 
-async function listarPorComanda(comandaId) {
-  const { rows } = await query(
+async function listarPorComanda(comandaId, exec = query) {
+  const { rows } = await exec(
     `SELECT cd.id, cd.producto_id, p.nombre AS producto_nombre, cd.cantidad,
             cd.precio_unitario, cd.descuento_porcentaje, cd.observaciones, cd.entregado,
             cd.envio_id, e.numero AS envio_numero, cd.listo, cd.listo_at
@@ -74,16 +74,18 @@ async function buscarEnComandaPorProducto(comandaId, productoId, exec = query) {
   return rows[0] || null;
 }
 
+// El guard "envio_id IS NULL" evita modificar/eliminar un ítem que un envío
+// concurrente ya asignó a un envío entre la lectura y este UPDATE/DELETE.
 async function actualizarCantidad(id, cantidad, exec = query) {
   const { rows } = await exec(
-    `UPDATE comanda_detalle SET cantidad = $2 WHERE id = $1 RETURNING ${CAMPOS}`,
+    `UPDATE comanda_detalle SET cantidad = $2 WHERE id = $1 AND envio_id IS NULL RETURNING ${CAMPOS}`,
     [id, cantidad]
   );
   return rows[0] || null;
 }
 
 async function eliminar(id, exec = query) {
-  const { rowCount } = await exec('DELETE FROM comanda_detalle WHERE id = $1', [id]);
+  const { rowCount } = await exec('DELETE FROM comanda_detalle WHERE id = $1 AND envio_id IS NULL', [id]);
   return rowCount > 0;
 }
 
