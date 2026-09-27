@@ -4,18 +4,28 @@ const { query } = require('../config/db');
 
 const CAMPOS = 'id, numero, zona_id, estado, activa, pos_col, pos_fila';
 
+// items_listos: productos que cocina/barra marcaron listos y el garzón aún no
+// entrega, de la comanda activa de la mesa (aviso "listo para retirar" del plano).
+const LISTOS = `COALESCE((
+  SELECT COUNT(*)::int FROM comanda_detalle cd
+  JOIN comandas c ON c.id = cd.comanda_id
+  WHERE c.mesa_id = m.id AND c.estado IN ('en_preparacion', 'entregada')
+    AND cd.listo = true AND cd.entregado = false
+), 0) AS items_listos`;
+const CAMPOS_M = 'm.id, m.numero, m.zona_id, m.estado, m.activa, m.pos_col, m.pos_fila';
+
 /**
  * Lista mesas; si se entrega zonaId, filtra por esa zona.
  */
 async function listar(zonaId) {
   if (zonaId) {
     const { rows } = await query(
-      `SELECT ${CAMPOS} FROM mesas WHERE zona_id = $1 ORDER BY numero`,
+      `SELECT ${CAMPOS_M}, ${LISTOS} FROM mesas m WHERE m.zona_id = $1 ORDER BY m.numero`,
       [zonaId]
     );
     return rows;
   }
-  const { rows } = await query(`SELECT ${CAMPOS} FROM mesas ORDER BY zona_id, numero`);
+  const { rows } = await query(`SELECT ${CAMPOS_M}, ${LISTOS} FROM mesas m ORDER BY m.zona_id, m.numero`);
   return rows;
 }
 
