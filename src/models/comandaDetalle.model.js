@@ -20,14 +20,20 @@ async function listarPorComanda(comandaId, exec = query) {
   return rows;
 }
 
-// Productos que el garzón todavía no envía (para el próximo envío).
+// Productos que el garzón todavía no envía (para el próximo envío). Se llama
+// siempre con la comanda ya bloqueada (bloquearPorId), así que el FOR UPDATE
+// de estas filas no puede generar deadlock: el orden de lock es siempre
+// comanda primero, comanda_detalle después. El lock cierra la carrera con un
+// PATCH/DELETE de ítem concurrente que edite una de estas filas entre esta
+// lectura y el UPDATE de asignarEnvio.
 async function listarSinEnviar(comandaId, exec = query) {
   const { rows } = await exec(
     `SELECT cd.id, cd.producto_id, p.nombre AS producto_nombre, cd.cantidad
      FROM comanda_detalle cd
      JOIN productos p ON p.id = cd.producto_id
      WHERE cd.comanda_id = $1 AND cd.envio_id IS NULL
-     ORDER BY cd.id`,
+     ORDER BY cd.id
+     FOR UPDATE OF cd`,
     [comandaId]
   );
   return rows;

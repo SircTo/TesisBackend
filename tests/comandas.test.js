@@ -200,6 +200,7 @@ describe('/api/comandas', () => {
 
     it('200 cambia la cantidad de un ítem (PATCH)', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
       detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1 });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, stock: 10 });
       detalleModel.actualizarCantidad.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, cantidad: 4 });
@@ -209,7 +210,9 @@ describe('/api/comandas', () => {
         .set('Authorization', GARZON())
         .send({ cantidad: 4 });
       expect(res.status).toBe(200);
-      expect(detalleModel.actualizarCantidad).toHaveBeenCalledWith(5, 4);
+      // El lock de la comanda se toma antes que el UPDATE del ítem (mismo orden que enviar()/agregarItem()).
+      expect(comandaModel.bloquearPorId).toHaveBeenCalledWith(1, expect.any(Function));
+      expect(detalleModel.actualizarCantidad).toHaveBeenCalledWith(5, 4, expect.any(Function));
     });
 
     it('409 al cambiar la cantidad de un producto ya enviado', async () => {
@@ -220,13 +223,17 @@ describe('/api/comandas', () => {
       expect(detalleModel.actualizarCantidad).not.toHaveBeenCalled();
     });
 
-    it('409 si el ítem se envía justo antes de aplicar el cambio de cantidad (guard de concurrencia)', async () => {
+    it('409 si el ítem se envía justo antes de tomar el lock al cambiar la cantidad (re-lectura bajo el lock)', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
-      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
       productoModel.buscarPorId.mockResolvedValue({ id: 1, stock: 10 });
-      detalleModel.actualizarCantidad.mockResolvedValue(null); // un envío concurrente ya lo marcó (envio_id ya no es NULL)
+      detalleModel.buscarPorId
+        .mockResolvedValueOnce({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null }) // lectura previa al lock
+        .mockResolvedValueOnce({ id: 5, comanda_id: 1, producto_id: 1, envio_id: 50 }); // re-lectura bajo el lock: ya se envió
       const res = await request(app).patch('/api/comandas/1/items/5').set('Authorization', GARZON()).send({ cantidad: 4 });
       expect(res.status).toBe(409);
+      expect(comandaModel.bloquearPorId).toHaveBeenCalledWith(1, expect.any(Function));
+      expect(detalleModel.actualizarCantidad).not.toHaveBeenCalled();
     });
 
     it('409 al quitar un producto ya enviado', async () => {
@@ -237,12 +244,16 @@ describe('/api/comandas', () => {
       expect(detalleModel.eliminar).not.toHaveBeenCalled();
     });
 
-    it('409 si el ítem se envía justo antes de eliminarlo (guard de concurrencia)', async () => {
+    it('409 si el ítem se envía justo antes de tomar el lock al eliminarlo (re-lectura bajo el lock)', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
-      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null });
-      detalleModel.eliminar.mockResolvedValue(false); // un envío concurrente ya lo marcó (envio_id ya no es NULL)
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'en_preparacion' });
+      detalleModel.buscarPorId
+        .mockResolvedValueOnce({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null }) // lectura previa al lock
+        .mockResolvedValueOnce({ id: 5, comanda_id: 1, producto_id: 1, envio_id: 50 }); // re-lectura bajo el lock: ya se envió
       const res = await request(app).delete('/api/comandas/1/items/5').set('Authorization', GARZON());
       expect(res.status).toBe(409);
+      expect(comandaModel.bloquearPorId).toHaveBeenCalledWith(1, expect.any(Function));
+      expect(detalleModel.eliminar).not.toHaveBeenCalled();
     });
 
     it('409 al cambiar la cantidad si la comanda está pagada', async () => {

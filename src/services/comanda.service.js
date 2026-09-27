@@ -190,13 +190,31 @@ async function actualizarCantidadItem(comandaId, itemId, cantidad, actorId) {
   if (producto && producto.stock < cantidad) {
     throw new ApiError(409, 'Stock insuficiente para el producto.');
   }
-  // Guard adicional en la fila (envio_id IS NULL): si un envío concurrente ya
-  // asignó este ítem a un envío entre la lectura de arriba y este UPDATE, no
-  // afecta filas.
-  const actualizado = await detalleModel.actualizarCantidad(itemId, cantidad);
-  if (!actualizado) {
-    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
-  }
+
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    // Mismo orden de lock que enviar()/agregarItem(): comanda primero, luego
+    // comanda_detalle. Re-lee el ítem bajo el lock: un envío concurrente pudo
+    // asignarlo a un envío entre las lecturas de arriba y este punto.
+    const bloqueada = await comandaModel.bloquearPorId(comandaId, exec);
+    if (!bloqueada || !ESTADOS_EDITABLES.includes(bloqueada.estado)) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se modificaba el ítem; volvé a intentarlo.');
+    }
+    const itemActual = await detalleModel.buscarPorId(itemId, exec);
+    if (!itemActual || itemActual.comanda_id !== comandaId) {
+      throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+    }
+    if (itemActual.envio_id !== null && itemActual.envio_id !== undefined) {
+      throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+    }
+    // Guard adicional en la fila (envio_id IS NULL): defensa en profundidad si,
+    // pese a todo lo anterior, el UPDATE no afecta filas.
+    const actualizado = await detalleModel.actualizarCantidad(itemId, cantidad, exec);
+    if (!actualizado) {
+      throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+    }
+  });
+
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'modificar', entidad: 'comandas', entidadId: comandaId,
     detalle: `Ajustó la cantidad de un ítem de la comanda #${comandaId} a ${cantidad}`,
@@ -217,13 +235,31 @@ async function eliminarItem(comandaId, itemId, actorId) {
   if (item.envio_id !== null && item.envio_id !== undefined) {
     throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
   }
-  // Guard adicional en la fila (envio_id IS NULL): si un envío concurrente ya
-  // asignó este ítem a un envío entre la lectura de arriba y este DELETE, no
-  // afecta filas.
-  const eliminado = await detalleModel.eliminar(itemId);
-  if (!eliminado) {
-    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
-  }
+
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    // Mismo orden de lock que enviar()/agregarItem(): comanda primero, luego
+    // comanda_detalle. Re-lee el ítem bajo el lock: un envío concurrente pudo
+    // asignarlo a un envío entre las lecturas de arriba y este punto.
+    const bloqueada = await comandaModel.bloquearPorId(comandaId, exec);
+    if (!bloqueada || !ESTADOS_EDITABLES.includes(bloqueada.estado)) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se quitaba el ítem; volvé a intentarlo.');
+    }
+    const itemActual = await detalleModel.buscarPorId(itemId, exec);
+    if (!itemActual || itemActual.comanda_id !== comandaId) {
+      throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+    }
+    if (itemActual.envio_id !== null && itemActual.envio_id !== undefined) {
+      throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+    }
+    // Guard adicional en la fila (envio_id IS NULL): defensa en profundidad si,
+    // pese a todo lo anterior, el DELETE no afecta filas.
+    const eliminado = await detalleModel.eliminar(itemId, exec);
+    if (!eliminado) {
+      throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+    }
+  });
+
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'quitar_item', entidad: 'comandas', entidadId: comandaId,
     detalle: `Quitó un ítem de la comanda #${comandaId}`,
