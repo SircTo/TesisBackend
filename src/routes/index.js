@@ -22,6 +22,7 @@ router.use('/avisos-stock', require('./avisoStock.routes'));
 router.use('/avisos-stock-materia-prima', require('./avisoStockMateriaPrima.routes'));
 router.use('/tipos-cliente', require('./tipoCliente.routes'));
 router.use('/comandas', require('./comanda.routes'));
+router.use('/kds', require('./kds.routes'));
 router.use('/ventas', require('./venta.routes'));
 router.use('/caja', require('./caja.routes'));
 router.use('/reportes', require('./reporte.routes'));
