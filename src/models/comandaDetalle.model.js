@@ -2,12 +2,17 @@
 
 const { query } = require('../config/db');
 
+const CAMPOS = `id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones,
+                entregado, envio_id, listo, listo_at`;
+
 async function listarPorComanda(comandaId) {
   const { rows } = await query(
     `SELECT cd.id, cd.producto_id, p.nombre AS producto_nombre, cd.cantidad,
-            cd.precio_unitario, cd.descuento_porcentaje, cd.observaciones, cd.entregado
+            cd.precio_unitario, cd.descuento_porcentaje, cd.observaciones, cd.entregado,
+            cd.envio_id, e.numero AS envio_numero, cd.listo, cd.listo_at
      FROM comanda_detalle cd
      JOIN productos p ON p.id = cd.producto_id
+     LEFT JOIN comanda_envios e ON e.id = cd.envio_id
      WHERE cd.comanda_id = $1
      ORDER BY cd.id`,
     [comandaId]
@@ -15,12 +20,36 @@ async function listarPorComanda(comandaId) {
   return rows;
 }
 
-async function buscarPorId(id, exec = query) {
+// Productos que el garzón todavía no envía (para el próximo envío).
+async function listarSinEnviar(comandaId, exec = query) {
   const { rows } = await exec(
-    `SELECT id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones, entregado
-     FROM comanda_detalle WHERE id = $1`,
-    [id]
+    `SELECT cd.id, cd.producto_id, p.nombre AS producto_nombre, cd.cantidad
+     FROM comanda_detalle cd
+     JOIN productos p ON p.id = cd.producto_id
+     WHERE cd.comanda_id = $1 AND cd.envio_id IS NULL
+     ORDER BY cd.id`,
+    [comandaId]
   );
+  return rows;
+}
+
+async function asignarEnvio(comandaId, envioId, exec = query) {
+  await exec(
+    'UPDATE comanda_detalle SET envio_id = $2 WHERE comanda_id = $1 AND envio_id IS NULL',
+    [comandaId, envioId]
+  );
+}
+
+async function hayPorEnviar(comandaId, exec = query) {
+  const { rows } = await exec(
+    'SELECT EXISTS (SELECT 1 FROM comanda_detalle WHERE comanda_id = $1 AND envio_id IS NULL) AS hay',
+    [comandaId]
+  );
+  return rows[0].hay;
+}
+
+async function buscarPorId(id, exec = query) {
+  const { rows } = await exec(`SELECT ${CAMPOS} FROM comanda_detalle WHERE id = $1`, [id]);
   return rows[0] || null;
 }
 
@@ -29,16 +58,17 @@ async function agregar({ comandaId, productoId, cantidad, precioUnitario, descue
   const { rows } = await exec(
     `INSERT INTO comanda_detalle (comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones)
      VALUES ($1, $2, $3, $4, COALESCE($5, 0), $6)
-     RETURNING id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones, entregado`,
+     RETURNING ${CAMPOS}`,
     [comandaId, productoId, cantidad, precioUnitario, descuentoPorcentaje ?? null, observaciones || null]
   );
   return rows[0];
 }
 
+// Solo busca entre los productos aún no enviados: lo enviado no se modifica.
 async function buscarEnComandaPorProducto(comandaId, productoId, exec = query) {
   const { rows } = await exec(
-    `SELECT id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones, entregado
-     FROM comanda_detalle WHERE comanda_id = $1 AND producto_id = $2`,
+    `SELECT ${CAMPOS} FROM comanda_detalle
+     WHERE comanda_id = $1 AND producto_id = $2 AND envio_id IS NULL`,
     [comandaId, productoId]
   );
   return rows[0] || null;
@@ -46,29 +76,30 @@ async function buscarEnComandaPorProducto(comandaId, productoId, exec = query) {
 
 async function actualizarCantidad(id, cantidad, exec = query) {
   const { rows } = await exec(
-    `UPDATE comanda_detalle SET cantidad = $2 WHERE id = $1
-     RETURNING id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones, entregado`,
+    `UPDATE comanda_detalle SET cantidad = $2 WHERE id = $1 RETURNING ${CAMPOS}`,
     [id, cantidad]
   );
   return rows[0] || null;
 }
 
 async function eliminar(id, exec = query) {
-  const { rowCount } = await exec(`DELETE FROM comanda_detalle WHERE id = $1`, [id]);
+  const { rowCount } = await exec('DELETE FROM comanda_detalle WHERE id = $1', [id]);
   return rowCount > 0;
 }
 
-// Marca un ítem individual como entregado (entrega parcial).
+// Marca un ítem como entregado (entrega parcial). Entregar implica listo.
 async function marcarEntregado(id, exec = query) {
   const { rows } = await exec(
-    `UPDATE comanda_detalle SET entregado = true WHERE id = $1
-     RETURNING id, comanda_id, producto_id, cantidad, precio_unitario, descuento_porcentaje, observaciones, entregado`,
+    `UPDATE comanda_detalle
+     SET entregado = true, listo = true, listo_at = COALESCE(listo_at, now())
+     WHERE id = $1
+     RETURNING ${CAMPOS}`,
     [id]
   );
   return rows[0] || null;
 }
 
-// true si ya no queda ningún ítem pendiente de entrega en la comanda.
+// true si ya no queda ningún ítem pendiente de entrega (lo no enviado cuenta como pendiente).
 async function todosEntregados(comandaId, exec = query) {
   const { rows } = await exec(
     `SELECT NOT EXISTS (
@@ -79,12 +110,17 @@ async function todosEntregados(comandaId, exec = query) {
   return rows[0].todos;
 }
 
-// Atajo para la transición manual a 'entregada': marca todos los ítems de una.
+// Atajo para la transición manual a 'entregada': marca todos los enviados de una.
 async function marcarTodosEntregados(comandaId, exec = query) {
-  await exec(`UPDATE comanda_detalle SET entregado = true WHERE comanda_id = $1 AND entregado = false`, [comandaId]);
+  await exec(
+    `UPDATE comanda_detalle
+     SET entregado = true, listo = true, listo_at = COALESCE(listo_at, now())
+     WHERE comanda_id = $1 AND envio_id IS NOT NULL AND entregado = false`,
+    [comandaId]
+  );
 }
 
 module.exports = {
-  listarPorComanda, buscarPorId, buscarEnComandaPorProducto, actualizarCantidad, agregar, eliminar,
-  marcarEntregado, todosEntregados, marcarTodosEntregados,
+  listarPorComanda, listarSinEnviar, asignarEnvio, hayPorEnviar, buscarPorId, buscarEnComandaPorProducto,
+  actualizarCantidad, agregar, eliminar, marcarEntregado, todosEntregados, marcarTodosEntregados,
 };

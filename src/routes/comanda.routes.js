@@ -16,6 +16,7 @@ router.get('/:id', ctrl.obtener);
 // Operación de la comanda: garzón y administrador (RF_07, RF_09).
 router.post('/', authorize('garzon', 'administrador'), ctrl.crear);
 router.patch('/:id/estado', authorize('garzon', 'administrador'), ctrl.cambiarEstado);
+router.post('/:id/enviar', authorize('garzon', 'administrador'), ctrl.enviar);
 router.delete('/:id/items/:itemId', authorize('garzon', 'administrador'), ctrl.eliminarItem);
 
 // Agregar productos: garzón, jefe de cocina y administrador

@@ -4,7 +4,7 @@ const ApiError = require('../utils/apiError');
 
 const esEnteroPositivo = (v) => Number.isInteger(v) && v > 0;
 const esPorcentaje = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
-const ESTADOS_DESTINO = ['en_preparacion', 'entregada'];
+const ESTADOS_DESTINO = ['entregada'];
 
 function validarCrear(body = {}) {
   if (!esEnteroPositivo(body.mesa_id)) throw new ApiError(400, 'mesa_id debe ser un entero positivo.');

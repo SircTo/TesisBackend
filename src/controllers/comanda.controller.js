@@ -75,6 +75,11 @@ const cambiarEstado = asyncHandler(async (req, res) => {
   res.json(comanda);
 });
 
+// POST /api/comandas/:id/enviar
+const enviar = asyncHandler(async (req, res) => {
+  res.json(await comandaService.enviar(Number(req.params.id), req.user.id));
+});
+
 // POST /api/comandas/:id/anular
 const anular = asyncHandler(async (req, res) => {
   const comanda = await comandaService.anular(Number(req.params.id), req.user.id);
@@ -87,4 +92,4 @@ const solicitarCuenta = asyncHandler(async (req, res) => {
   res.json(comanda);
 });
 
-module.exports = { listar, obtener, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, cambiarEstado, anular, solicitarCuenta };
+module.exports = { listar, obtener, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, enviar, cambiarEstado, anular, solicitarCuenta };

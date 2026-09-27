@@ -3,6 +3,7 @@
 const { withTransaction } = require('../config/db');
 const comandaModel = require('../models/comanda.model');
 const detalleModel = require('../models/comandaDetalle.model');
+const envioModel = require('../models/comandaEnvio.model');
 const mesaModel = require('../models/mesa.model');
 const productoModel = require('../models/producto.model');
 const tipoClienteModel = require('../models/tipoCliente.model');
@@ -20,12 +21,14 @@ const ApiError = require('../utils/apiError');
 
 const UNIQUE_VIOLATION = '23505';
 
-// Transiciones de estado permitidas por este módulo (RF_09).
-// 'pagada' ocurre en el módulo de ventas; 'anulada' vía anular().
+// Transición manual permitida por PATCH /estado (RF_09). El paso a
+// 'en_preparacion' ocurre al enviar(); 'pagada' en ventas; 'anulada' vía anular().
 const TRANSICIONES = {
-  abierta: ['en_preparacion'],
   en_preparacion: ['entregada'],
 };
+
+// Estados en los que el garzón puede seguir agregando productos y enviarlos.
+const ESTADOS_EDITABLES = ['abierta', 'en_preparacion', 'entregada'];
 
 // Deduplica por id, quedándose con la última ocurrencia (ya refleja el stock final).
 function porIdUnico(lista) {
@@ -106,8 +109,8 @@ async function crear(datos, actorId) {
 async function agregarItem(comandaId, datos, actorId) {
   const comanda = await comandaModel.buscarPorId(comandaId);
   if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
-  if (comanda.estado !== 'abierta') {
-    throw new ApiError(409, 'Solo se pueden agregar productos a una comanda abierta.');
+  if (!ESTADOS_EDITABLES.includes(comanda.estado)) {
+    throw new ApiError(409, `No se pueden agregar productos a una comanda ${comanda.estado}.`);
   }
 
   const producto = await productoModel.buscarPorId(datos.productoId);
@@ -115,25 +118,41 @@ async function agregarItem(comandaId, datos, actorId) {
   if (!producto.disponibilidad || producto.estado !== 'activo') {
     throw new ApiError(409, 'El producto no está disponible.');
   }
-  // Una línea por producto: si ya está en la comanda, se suma la cantidad.
+  // Una línea por producto entre los no enviados: si ya está por enviar, se suma la cantidad.
   const existente = await detalleModel.buscarEnComandaPorProducto(comandaId, datos.productoId);
   const cantidadTotal = (existente ? existente.cantidad : 0) + datos.cantidad;
   if (producto.stock < cantidadTotal) {
     throw new ApiError(409, 'Stock insuficiente para el producto.');
   }
 
-  if (existente) {
-    await detalleModel.actualizarCantidad(existente.id, cantidadTotal);
-  } else {
-    await detalleModel.agregar({
-      comandaId,
-      productoId: datos.productoId,
-      cantidad: datos.cantidad,
-      precioUnitario: producto.precio, // precio "foto"
-      descuentoPorcentaje: datos.descuentoPorcentaje,
-      observaciones: datos.observaciones,
-    });
-  }
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    if (existente) {
+      await detalleModel.actualizarCantidad(existente.id, cantidadTotal, exec);
+    } else {
+      await detalleModel.agregar(
+        {
+          comandaId,
+          productoId: datos.productoId,
+          cantidad: datos.cantidad,
+          precioUnitario: producto.precio, // precio "foto"
+          descuentoPorcentaje: datos.descuentoPorcentaje,
+          observaciones: datos.observaciones,
+        },
+        exec
+      );
+    }
+    // Una comanda entregada con productos nuevos vuelve a estar en preparación
+    // (y la mesa deja de estar "pagando"): no se puede cobrar lo no enviado.
+    if (comanda.estado === 'entregada') {
+      const actualizada = await comandaModel.cambiarEstado(comandaId, 'en_preparacion', exec, 'entregada');
+      if (!actualizada) {
+        throw new ApiError(409, 'La comanda cambió de estado mientras se agregaba el producto; volvé a intentarlo.');
+      }
+      await mesaModel.cambiarEstado(comanda.mesa_id, 'ocupada', exec);
+    }
+  });
+
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'agregar_item', entidad: 'comandas', entidadId: comandaId,
     detalle: `Agregó ${datos.cantidad}x "${producto.nombre}" a la comanda #${comandaId}`,
@@ -145,12 +164,15 @@ async function agregarItem(comandaId, datos, actorId) {
 async function actualizarCantidadItem(comandaId, itemId, cantidad, actorId) {
   const comanda = await comandaModel.buscarPorId(comandaId);
   if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
-  if (comanda.estado !== 'abierta') {
-    throw new ApiError(409, 'Solo se puede modificar una comanda abierta.');
+  if (!ESTADOS_EDITABLES.includes(comanda.estado)) {
+    throw new ApiError(409, `No se puede modificar una comanda ${comanda.estado}.`);
   }
   const item = await detalleModel.buscarPorId(itemId);
   if (!item || item.comanda_id !== comandaId) {
     throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+  }
+  if (item.envio_id !== null && item.envio_id !== undefined) {
+    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
   }
   const producto = await productoModel.buscarPorId(item.producto_id);
   if (producto && producto.stock < cantidad) {
@@ -167,12 +189,15 @@ async function actualizarCantidadItem(comandaId, itemId, cantidad, actorId) {
 async function eliminarItem(comandaId, itemId, actorId) {
   const comanda = await comandaModel.buscarPorId(comandaId);
   if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
-  if (comanda.estado !== 'abierta') {
-    throw new ApiError(409, 'Solo se pueden quitar productos de una comanda abierta.');
+  if (!ESTADOS_EDITABLES.includes(comanda.estado)) {
+    throw new ApiError(409, `No se puede modificar una comanda ${comanda.estado}.`);
   }
   const item = await detalleModel.buscarPorId(itemId);
   if (!item || item.comanda_id !== comandaId) {
     throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+  }
+  if (item.envio_id !== null && item.envio_id !== undefined) {
+    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
   }
   await detalleModel.eliminar(itemId);
   await trazabilidad.registrar({
@@ -196,6 +221,9 @@ async function entregarItem(comandaId, itemId, actorId) {
   }
   if (item.entregado) {
     throw new ApiError(409, 'El ítem ya fue entregado.');
+  }
+  if (item.envio_id === null) {
+    throw new ApiError(409, 'Ese producto aún no se envía.');
   }
 
   await withTransaction(async (client) => {
@@ -263,7 +291,96 @@ async function actualizar(id, cambios, actorId) {
   return obtener(id);
 }
 
-// Cambio de estado (RF_09): confirmar (descuenta stock, RF_10/11) o entregar.
+// Enviar (RF_09/10/11): manda a cocina/barra los productos aún no enviados como un
+// envío nuevo, descuenta su stock (y materia prima según la configuración) y deja
+// la comanda en preparación. Todo bajo el lock de la comanda: un doble toque no
+// crea dos envíos ni descuenta dos veces.
+async function enviar(id, actorId) {
+  const comanda = await comandaModel.buscarPorId(id);
+  if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
+  if (!ESTADOS_EDITABLES.includes(comanda.estado)) {
+    throw new ApiError(409, `No se puede enviar una comanda ${comanda.estado}.`);
+  }
+
+  // Ausencia de configuración se trata como "apagado", nunca como error.
+  const config = await configuracionMateriaPrimaModel.obtener();
+  const descuentaAutomatico = config?.descuenta_automatico ?? false;
+  const productosAfectados = [];
+  const materiasPrimasAfectadas = [];
+
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    const bloqueada = await comandaModel.bloquearPorId(id, exec);
+    if (!bloqueada || !ESTADOS_EDITABLES.includes(bloqueada.estado)) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se enviaba; volvé a intentarlo.');
+    }
+    const items = await detalleModel.listarSinEnviar(id, exec);
+    if (items.length === 0) throw new ApiError(409, 'No hay productos por enviar.');
+
+    const recetasPorProducto = new Map();
+    if (descuentaAutomatico) {
+      const productoIds = [...new Set(items.map((it) => it.producto_id))];
+      const todasLasRecetas = (await recetaProductoModel.listarPorProductos(productoIds, exec)) || [];
+      for (const linea of todasLasRecetas) {
+        if (!recetasPorProducto.has(linea.producto_id)) recetasPorProducto.set(linea.producto_id, []);
+        recetasPorProducto.get(linea.producto_id).push(linea);
+      }
+    }
+
+    for (const it of items) {
+      const prod = await productoModel.ajustarStock(it.producto_id, -it.cantidad, exec);
+      if (!prod) throw new ApiError(409, `Stock insuficiente para "${it.producto_nombre}".`);
+      await movimientoModel.registrar(
+        { productoId: it.producto_id, usuarioId: actorId, tipo: 'venta', cantidad: -it.cantidad, motivo: `Comanda #${id}` },
+        exec
+      );
+      productosAfectados.push(prod);
+
+      if (descuentaAutomatico) {
+        const receta = recetasPorProducto.get(it.producto_id) || [];
+        for (const linea of receta) {
+          const cantidadConsumida = Math.round(linea.cantidad * it.cantidad * 1000) / 1000;
+          const mp = await materiaPrimaModel.ajustarStock(linea.materia_prima_id, -cantidadConsumida, exec);
+          await movimientoMateriaPrimaModel.registrar(
+            {
+              materiaPrimaId: linea.materia_prima_id,
+              usuarioId: actorId,
+              tipo: 'consumo',
+              cantidad: -cantidadConsumida,
+              motivo: `Comanda #${id}`,
+            },
+            exec
+          );
+          await recetaComandaDescuentoModel.registrar(
+            { comandaDetalleId: it.id, materiaPrimaId: linea.materia_prima_id, cantidad: cantidadConsumida },
+            exec
+          );
+          if (mp) materiasPrimasAfectadas.push(mp);
+        }
+      }
+    }
+
+    const envio = await envioModel.crear({ comandaId: id, usuarioId: actorId }, exec);
+    await detalleModel.asignarEnvio(id, envio.id, exec);
+    if (bloqueada.estado !== 'en_preparacion') {
+      const actualizada = await comandaModel.cambiarEstado(id, 'en_preparacion', exec, bloqueada.estado);
+      if (!actualizada) {
+        throw new ApiError(409, 'La comanda cambió de estado mientras se enviaba; volvé a intentarlo.');
+      }
+    }
+  });
+
+  await trazabilidad.registrar({
+    usuarioId: actorId, accion: 'enviar', entidad: 'comandas', entidadId: id,
+    detalle: `Envió productos de la comanda #${id} a cocina/barra`,
+  });
+  for (const p of productosAfectados) await avisoService.evaluar(p);
+  for (const mp of porIdUnico(materiasPrimasAfectadas)) await avisoServiceMP.evaluar(mp);
+  return obtener(id);
+}
+
+// Cambio de estado manual (RF_09): solo en_preparacion → entregada, que marca
+// entregados todos los productos enviados. Exige que no quede nada por enviar.
 async function cambiarEstado(id, nuevoEstado, actorId) {
   const comanda = await comandaModel.buscarPorId(id);
   if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
@@ -271,90 +388,23 @@ async function cambiarEstado(id, nuevoEstado, actorId) {
   if (!permitidas.includes(nuevoEstado)) {
     throw new ApiError(409, `No se puede pasar de "${comanda.estado}" a "${nuevoEstado}".`);
   }
-
-  const productosAfectados = [];
-  const materiasPrimasAfectadas = [];
-  if (nuevoEstado === 'en_preparacion') {
-    const items = await detalleModel.listarPorComanda(id);
-    if (items.length === 0) throw new ApiError(409, 'No se puede confirmar una comanda sin productos.');
-
-    // El interruptor global decide si esta confirmación descuenta materia prima.
-    // Ausencia de configuración (no debería pasar: la migración inserta la fila
-    // única) se trata como "apagado", nunca como error.
-    const config = await configuracionMateriaPrimaModel.obtener();
-    const descuentaAutomatico = config?.descuenta_automatico ?? false;
-
-    await withTransaction(async (client) => {
-      const exec = (t, p) => client.query(t, p);
-
-      // Trae TODAS las recetas necesarias en una sola consulta (evita N+1 dentro
-      // de la transacción) y las agrupa por producto_id en memoria.
-      const recetasPorProducto = new Map();
-      if (descuentaAutomatico) {
-        const productoIds = [...new Set(items.map((it) => it.producto_id))];
-        const todasLasRecetas = (await recetaProductoModel.listarPorProductos(productoIds, exec)) || [];
-        for (const linea of todasLasRecetas) {
-          if (!recetasPorProducto.has(linea.producto_id)) recetasPorProducto.set(linea.producto_id, []);
-          recetasPorProducto.get(linea.producto_id).push(linea);
-        }
-      }
-
-      for (const it of items) {
-        const prod = await productoModel.ajustarStock(it.producto_id, -it.cantidad, exec);
-        if (!prod) throw new ApiError(409, `Stock insuficiente para "${it.producto_nombre}".`);
-        await movimientoModel.registrar(
-          { productoId: it.producto_id, usuarioId: actorId, tipo: 'venta', cantidad: -it.cantidad, motivo: `Comanda #${id}` },
-          exec
-        );
-        productosAfectados.push(prod);
-
-        if (descuentaAutomatico) {
-          const receta = recetasPorProducto.get(it.producto_id) || [];
-          for (const linea of receta) {
-            const cantidadConsumida = Math.round(linea.cantidad * it.cantidad * 1000) / 1000;
-            const mp = await materiaPrimaModel.ajustarStock(linea.materia_prima_id, -cantidadConsumida, exec);
-            await movimientoMateriaPrimaModel.registrar(
-              {
-                materiaPrimaId: linea.materia_prima_id,
-                usuarioId: actorId,
-                tipo: 'consumo',
-                cantidad: -cantidadConsumida,
-                motivo: `Comanda #${id}`,
-              },
-              exec
-            );
-            await recetaComandaDescuentoModel.registrar(
-              { comandaDetalleId: it.id, materiaPrimaId: linea.materia_prima_id, cantidad: cantidadConsumida },
-              exec
-            );
-            if (mp) materiasPrimasAfectadas.push(mp);
-          }
-        }
-      }
-      const actualizada = await comandaModel.cambiarEstado(id, nuevoEstado, exec, comanda.estado);
-      if (!actualizada) {
-        throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la confirmación; volvé a intentarlo.');
-      }
-    });
-  } else {
-    await withTransaction(async (client) => {
-      const exec = (t, p) => client.query(t, p);
-      const actualizada = await comandaModel.cambiarEstado(id, nuevoEstado, exec, comanda.estado);
-      if (!actualizada) {
-        throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba; volvé a intentarlo.');
-      }
-      if (nuevoEstado === 'entregada') {
-        await detalleModel.marcarTodosEntregados(id, exec);
-      }
-    });
+  if (await detalleModel.hayPorEnviar(id)) {
+    throw new ApiError(409, 'Hay productos por enviar; envíalos o quítalos antes de marcar la comanda como entregada.');
   }
+
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    const actualizada = await comandaModel.cambiarEstado(id, nuevoEstado, exec, comanda.estado);
+    if (!actualizada) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba; volvé a intentarlo.');
+    }
+    await detalleModel.marcarTodosEntregados(id, exec);
+  });
 
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'cambiar_estado', entidad: 'comandas', entidadId: id,
     detalle: `Comanda #${id}: ${comanda.estado} → ${nuevoEstado}`,
   });
-  for (const p of productosAfectados) await avisoService.evaluar(p);
-  for (const mp of porIdUnico(materiasPrimasAfectadas)) await avisoServiceMP.evaluar(mp);
   return obtener(id);
 }
 
@@ -367,7 +417,10 @@ async function anular(id, actorId) {
   }
 
   const stockDescontado = comanda.estado === 'en_preparacion' || comanda.estado === 'entregada';
-  const items = stockDescontado ? await detalleModel.listarPorComanda(id) : [];
+  // Solo lo enviado descontó stock: lo que seguía "por enviar" no se devuelve.
+  const items = stockDescontado
+    ? (await detalleModel.listarPorComanda(id)).filter((it) => it.envio_id !== null)
+    : [];
   const productosAfectados = [];
   const materiasPrimasAfectadas = [];
 
@@ -444,4 +497,4 @@ async function solicitarCuenta(id, actorId) {
   return obtener(id);
 }
 
-module.exports = { obtener, listar, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, cambiarEstado, anular, solicitarCuenta };
+module.exports = { obtener, listar, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, enviar, cambiarEstado, anular, solicitarCuenta };
