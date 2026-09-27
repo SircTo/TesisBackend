@@ -1,11 +1,24 @@
 'use strict';
 
 const ApiError = require('../utils/apiError');
+const { ROLES, PIN_RE, esRolEstacion } = require('../utils/roles');
 
-const ROLES = ['administrador', 'garzon', 'jefe_cocina'];
 const ESTADOS = ['activo', 'inactivo'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN = 6;
+
+// Los roles de estación usan un PIN de 4 a 6 dígitos; el resto, una contraseña de 6+.
+function validarPasswordParaRol(password, rol) {
+  if (esRolEstacion(rol)) {
+    if (typeof password !== 'string' || !PIN_RE.test(password)) {
+      throw new ApiError(400, 'El PIN debe tener entre 4 y 6 dígitos.');
+    }
+    return;
+  }
+  if (typeof password !== 'string' || password.length < PASSWORD_MIN) {
+    throw new ApiError(400, `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`);
+  }
+}
 
 function validarLogin(body = {}) {
   const correo = typeof body.correo === 'string' ? body.correo.trim() : '';
@@ -23,12 +36,10 @@ function validarCrear(body = {}) {
 
   if (!nombre) throw new ApiError(400, 'El nombre es obligatorio.');
   if (!EMAIL_RE.test(correo)) throw new ApiError(400, 'El correo no es válido.');
-  if (password.length < PASSWORD_MIN) {
-    throw new ApiError(400, `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`);
-  }
   if (!ROLES.includes(body.rol)) {
     throw new ApiError(400, `El rol debe ser uno de: ${ROLES.join(', ')}.`);
   }
+  validarPasswordParaRol(password, body.rol);
   if (body.estado !== undefined && !ESTADOS.includes(body.estado)) {
     throw new ApiError(400, `El estado debe ser uno de: ${ESTADOS.join(', ')}.`);
   }
@@ -53,8 +64,8 @@ function validarActualizar(body = {}) {
     cambios.estado = body.estado;
   }
   if (body.password !== undefined) {
-    if (typeof body.password !== 'string' || body.password.length < PASSWORD_MIN) {
-      throw new ApiError(400, `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`);
+    if (typeof body.password !== 'string' || body.password.length === 0) {
+      throw new ApiError(400, 'La contraseña no puede estar vacía.');
     }
     cambios.password = body.password;
   }
@@ -65,4 +76,4 @@ function validarActualizar(body = {}) {
   return cambios;
 }
 
-module.exports = { validarLogin, validarCrear, validarActualizar };
+module.exports = { validarLogin, validarCrear, validarActualizar, validarPasswordParaRol };

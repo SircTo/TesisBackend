@@ -4,6 +4,8 @@ const usuarioModel = require('../models/usuario.model');
 const trazabilidad = require('../models/trazabilidad.model');
 const { hashPassword } = require('../utils/password');
 const ApiError = require('../utils/apiError');
+const { validarPasswordParaRol } = require('../validators/usuario.validator');
+const { esRolEstacion } = require('../utils/roles');
 
 // Código de PostgreSQL para violación de restricción única.
 const UNIQUE_VIOLATION = '23505';
@@ -54,6 +56,15 @@ async function obtener(id) {
 
 async function actualizar(id, datos, actorId) {
   const existente = await obtener(id); // lanza 404 si no existe
+
+  // PIN o contraseña según el rol que quedará; al cambiar entre estación y rol normal
+  // hay que asignar una credencial nueva (la anterior no cumple la otra regla).
+  const rolFinal = datos.rol ?? existente.rol;
+  if (datos.password !== undefined) {
+    validarPasswordParaRol(datos.password, rolFinal);
+  } else if (esRolEstacion(rolFinal) !== esRolEstacion(existente.rol)) {
+    throw new ApiError(400, 'Al cambiar entre un rol de estación y uno normal debes asignar una nueva contraseña o PIN.');
+  }
 
   // Un usuario no puede autobloquearse ni quitarse a sí mismo el rol de administrador.
   if (id === actorId) {
