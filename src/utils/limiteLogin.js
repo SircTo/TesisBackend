@@ -21,7 +21,16 @@ function bloqueado(correo, ahora = Date.now()) {
   return r.cuenta >= MAX_INTENTOS;
 }
 
+// Borra las entradas cuya ventana ya venció, para que correos inventados no
+// hagan crecer el Map sin límite.
+function purgarVencidos(ahora) {
+  for (const [k, r] of intentos) {
+    if (ahora - r.desde > VENTANA_MS) intentos.delete(k);
+  }
+}
+
 function registrarFallo(correo, ahora = Date.now()) {
+  purgarVencidos(ahora);
   const k = clave(correo);
   const r = intentos.get(k);
   if (!r || ahora - r.desde > VENTANA_MS) intentos.set(k, { cuenta: 1, desde: ahora });
@@ -34,4 +43,9 @@ function reiniciar(correo) {
   else intentos.delete(clave(correo));
 }
 
-module.exports = { bloqueado, registrarFallo, reiniciar, MAX_INTENTOS, VENTANA_MS };
+// Cantidad de correos con intentos registrados (para tests).
+function tamano() {
+  return intentos.size;
+}
+
+module.exports = { bloqueado, registrarFallo, reiniciar, tamano, MAX_INTENTOS, VENTANA_MS };

@@ -109,6 +109,29 @@ describe('POST /api/auth/login', () => {
     }
   });
 
+  it('10 intentos concurrentes con PIN incorrecto: a lo más 5 llegan a 401 y el resto recibe 429', async () => {
+    const hash = await bcrypt.hash('1234', 4);
+    usuarioModel.buscarPorCorreo.mockResolvedValue({
+      id: 7, nombre: 'Cocina', correo: 'c@c.cl', password_hash: hash, rol: 'cocina', estado: 'activo',
+    });
+    const respuestas = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '0000' }))
+    );
+    const estados = respuestas.map((r) => r.status);
+    expect(estados.filter((s) => s === 401).length).toBeLessThanOrEqual(5);
+    expect(estados.filter((s) => s === 429).length).toBe(10 - estados.filter((s) => s === 401).length);
+  });
+
+  it('limiteLogin purga las entradas vencidas al registrar un fallo', () => {
+    const t0 = 1_000_000;
+    limiteLogin.registrarFallo('viejo1@x.cl', t0);
+    limiteLogin.registrarFallo('viejo2@x.cl', t0);
+    expect(limiteLogin.tamano()).toBe(2);
+    limiteLogin.registrarFallo('nuevo@x.cl', t0 + limiteLogin.VENTANA_MS + 1);
+    expect(limiteLogin.tamano()).toBe(1);
+  });
+
   it('limiteLogin libera el correo pasada la ventana de 15 minutos', () => {
     const t0 = 1_000_000;
     for (let i = 0; i < 5; i++) limiteLogin.registrarFallo('x@y.cl', t0);

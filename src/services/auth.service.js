@@ -16,18 +16,20 @@ async function login(correo, password) {
   if (limiteLogin.bloqueado(correo)) {
     throw new ApiError(429, 'Demasiados intentos. Espera unos minutos.');
   }
+  // El intento se reserva antes del primer await: así una ráfaga de solicitudes
+  // en paralelo ya ve los fallos anteriores y no se salta el límite. Un login
+  // exitoso lo reinicia más abajo.
+  limiteLogin.registrarFallo(correo);
 
   const usuario = await usuarioModel.buscarPorCorreo(correo);
   // Mismo mensaje para correo inexistente o contraseña incorrecta (no revelar cuál falló).
   if (!usuario) {
-    limiteLogin.registrarFallo(correo);
     throw new ApiError(401, 'Correo o contraseña incorrectos.');
   }
   if (usuario.estado !== 'activo') throw new ApiError(403, 'La cuenta está inactiva.');
 
   const passwordOk = await compararPassword(password, usuario.password_hash);
   if (!passwordOk) {
-    limiteLogin.registrarFallo(correo);
     throw new ApiError(401, 'Correo o contraseña incorrectos.');
   }
   limiteLogin.reiniciar(correo);
