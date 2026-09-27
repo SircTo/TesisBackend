@@ -4,8 +4,10 @@ const request = require('supertest');
 
 jest.mock('../src/models/kds.model');
 jest.mock('../src/models/usuario.model');
+jest.mock('../src/models/comanda.model');
 const kdsModel = require('../src/models/kds.model');
 const usuarioModel = require('../src/models/usuario.model');
+const comandaModel = require('../src/models/comanda.model');
 
 const app = require('../src/app');
 const { tokenPara } = require('./helpers');
@@ -137,5 +139,44 @@ describe('/api/kds', () => {
       const res = await request(app).post('/api/kds/envios/31/listo').set('Authorization', como('barra')).send({ area: 'cocina' });
       expect(res.status).toBe(403);
     });
+  });
+});
+
+describe('cuentas de estación fuera del KDS', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    usuarioModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'activo' });
+    kdsModel.listarPendientes.mockResolvedValue([]);
+    kdsModel.listarRecientes.mockResolvedValue([]);
+    comandaModel.listar.mockResolvedValue([]);
+  });
+
+  it('403 cocina no puede abrir la caja', async () => {
+    const res = await request(app).post('/api/caja/apertura').set('Authorization', como('cocina')).send({ montoInicial: 0 });
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('Esta cuenta solo puede usar la pantalla de su estación.');
+  });
+
+  it('403 barra no puede listar comandas', async () => {
+    const res = await request(app).get('/api/comandas').set('Authorization', como('barra'));
+    expect(res.status).toBe(403);
+    expect(comandaModel.listar).not.toHaveBeenCalled();
+  });
+
+  it('200 cocina sigue usando su pantalla', async () => {
+    const res = await request(app).get('/api/kds?area=cocina').set('Authorization', como('cocina'));
+    expect(res.status).toBe(200);
+  });
+
+  it('200 un garzón sigue pudiendo listar comandas', async () => {
+    const res = await request(app).get('/api/comandas').set('Authorization', como('garzon'));
+    expect(res.status).toBe(200);
+  });
+
+  it('health y login siguen libres para cualquiera', async () => {
+    const health = await request(app).get('/api/health').set('Authorization', como('cocina'));
+    expect(health.status).toBe(200);
+    const login = await request(app).post('/api/auth/login').set('Authorization', como('cocina')).send({});
+    expect(login.status).toBe(400);
   });
 });
