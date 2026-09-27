@@ -32,6 +32,8 @@ const env = {
   jwt: {
     secret: process.env.JWT_SECRET,
     expiresIn: process.env.JWT_EXPIRES_IN || '8h',
+    // Pantallas de estación (cocina/barra): sesión larga para no pedir el PIN cada turno.
+    expiresInEstacion: process.env.JWT_EXPIRES_IN_ESTACION || '30d',
   },
 
   corsOrigin: process.env.CORS_ORIGIN || '*',

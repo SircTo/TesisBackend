@@ -2,14 +2,19 @@
 
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 
 jest.mock('../src/models/usuario.model');
 const usuarioModel = require('../src/models/usuario.model');
 
 const app = require('../src/app');
+const limiteLogin = require('../src/utils/limiteLogin');
 
 describe('POST /api/auth/login', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    limiteLogin.reiniciar();
+  });
 
   it('400 si faltan credenciales', async () => {
     const res = await request(app).post('/api/auth/login').send({});
@@ -57,5 +62,58 @@ describe('POST /api/auth/login', () => {
     expect(res.body.token).toBeDefined();
     expect(res.body.usuario).toMatchObject({ id: 1, rol: 'administrador' });
     expect(res.body.usuario.password_hash).toBeUndefined();
+  });
+
+  it('el token de un usuario de cocina dura 30 días y el de un garzón 1 hora (test env)', async () => {
+    const hash = await bcrypt.hash('1234', 10);
+    usuarioModel.buscarPorCorreo.mockResolvedValue({
+      id: 7, nombre: 'Cocina', correo: 'c@c.cl', password_hash: hash, rol: 'cocina', estado: 'activo',
+    });
+    const cocina = await request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '1234' });
+    const pc = jwt.decode(cocina.body.token);
+    expect(pc.exp - pc.iat).toBe(30 * 24 * 3600);
+
+    const hashG = await bcrypt.hash('secret123', 10);
+    usuarioModel.buscarPorCorreo.mockResolvedValue({
+      id: 8, nombre: 'G', correo: 'g@g.cl', password_hash: hashG, rol: 'garzon', estado: 'activo',
+    });
+    const garzon = await request(app).post('/api/auth/login').send({ correo: 'g@g.cl', password: 'secret123' });
+    const pg = jwt.decode(garzon.body.token);
+    expect(pg.exp - pg.iat).toBe(1 * 3600);
+  });
+
+  it('429 al sexto intento fallido con el mismo correo', async () => {
+    const hash = await bcrypt.hash('1234', 10);
+    usuarioModel.buscarPorCorreo.mockResolvedValue({
+      id: 7, nombre: 'Cocina', correo: 'c@c.cl', password_hash: hash, rol: 'cocina', estado: 'activo',
+    });
+    for (let i = 0; i < 5; i++) {
+      const r = await request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '0000' });
+      expect(r.status).toBe(401);
+    }
+    const sexto = await request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '1234' });
+    expect(sexto.status).toBe(429);
+  });
+
+  it('un login exitoso reinicia el contador de intentos', async () => {
+    const hash = await bcrypt.hash('1234', 10);
+    usuarioModel.buscarPorCorreo.mockResolvedValue({
+      id: 7, nombre: 'Cocina', correo: 'c@c.cl', password_hash: hash, rol: 'cocina', estado: 'activo',
+    });
+    for (let i = 0; i < 4; i++) await request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '0000' });
+    const ok = await request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '1234' });
+    expect(ok.status).toBe(200);
+    for (let i = 0; i < 4; i++) {
+      const r = await request(app).post('/api/auth/login').send({ correo: 'c@c.cl', password: '0000' });
+      expect(r.status).toBe(401);
+    }
+  });
+
+  it('limiteLogin libera el correo pasada la ventana de 15 minutos', () => {
+    const t0 = 1_000_000;
+    for (let i = 0; i < 5; i++) limiteLogin.registrarFallo('x@y.cl', t0);
+    expect(limiteLogin.bloqueado('x@y.cl', t0 + 1000)).toBe(true);
+    expect(limiteLogin.bloqueado('X@Y.cl', t0 + 1000)).toBe(true);
+    expect(limiteLogin.bloqueado('x@y.cl', t0 + 15 * 60 * 1000 + 1)).toBe(false);
   });
 });
