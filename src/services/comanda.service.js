@@ -290,11 +290,11 @@ async function entregarItem(comandaId, itemId, actorId) {
     const exec = (t, p) => client.query(t, p);
     // Re-validar bajo el lock: el estado pudo cambiar (ej. anulación concurrente)
     // entre las lecturas de arriba y este punto.
-    // No escalar a un lock explícito sobre la fila del ítem: la confirmación
-    // (cambiarEstado → en_preparacion) toma un FOR KEY SHARE implícito sobre
-    // comanda_detalle (vía la FK de receta_comanda_descuento) en orden inverso
-    // a este; es seguro solo porque UPDATE ... SET entregado no necesita más
-    // que FOR NO KEY UPDATE, que no conflictúa con KEY SHARE.
+    // Mismo orden de lock que enviar(): primero la fila de la comanda
+    // (bloquearPorId) y recién después comanda_detalle. enviar() bloquea sus
+    // ítems con FOR UPDATE OF cd (listarSinEnviar) ya teniendo el lock de la
+    // comanda, así que ambas operaciones se serializan en la comanda y no
+    // pueden cruzarse sobre las filas de comanda_detalle.
     const bloqueada = await comandaModel.bloquearPorId(comandaId, exec);
     if (!bloqueada || bloqueada.estado !== 'en_preparacion') {
       throw new ApiError(409, 'La comanda cambió de estado mientras se procesaba la entrega; volvé a intentarlo.');
@@ -522,9 +522,9 @@ async function anular(id, actorId) {
       );
       if (prod) productosAfectados.push(prod);
 
-      // Revierte exactamente lo que se descontó al confirmar (snapshot), sin
+      // Revierte exactamente lo que se descontó al enviar (snapshot), sin
       // volver a leer la receta actual: es correcto aunque la receta o el
-      // interruptor global hayan cambiado desde la confirmación.
+      // interruptor global hayan cambiado desde el envío.
       const descuentos = descuentosPorDetalle.get(it.id) || [];
       for (const d of descuentos) {
         const mp = await materiaPrimaModel.ajustarStock(d.materia_prima_id, d.cantidad, exec);
