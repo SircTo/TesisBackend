@@ -9,7 +9,8 @@ async function listarPorComanda(comandaId, exec = query) {
   const { rows } = await exec(
     `SELECT cd.id, cd.producto_id, p.nombre AS producto_nombre, cd.cantidad,
             cd.precio_unitario, cd.descuento_porcentaje, cd.observaciones, cd.entregado,
-            cd.envio_id, e.numero AS envio_numero, cd.listo, cd.listo_at
+            cd.envio_id, e.numero AS envio_numero, e.created_at AS envio_created_at,
+            cd.listo, cd.listo_at
      FROM comanda_detalle cd
      JOIN productos p ON p.id = cd.producto_id
      LEFT JOIN comanda_envios e ON e.id = cd.envio_id
