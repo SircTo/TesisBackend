@@ -356,6 +356,54 @@ describe('/api/comandas', () => {
         { comandaDetalleId: 10, materiaPrimaId: 5, cantidad: 0.6 },
         expect.any(Function)
       );
+      expect(movimientoMateriaPrimaModel.registrar).toHaveBeenCalledWith(
+        { materiaPrimaId: 5, usuarioId: 1, tipo: 'consumo', cantidad: -0.6, motivo: 'Comanda #1' },
+        expect.any(Function)
+      );
+    });
+
+    it('200 descuenta materia prima aunque quede negativa (nunca bloquea) y genera el aviso', async () => {
+      prepararEnvio('abierta', [{ ...ITEM, producto_nombre: 'Pastel de choclo', cantidad: 1, precio_unitario: 4000 }]);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
+      recetaProductoModel.listarPorProductos.mockResolvedValue([
+        { producto_id: 1, materia_prima_id: 5, nombre: 'Choclo', unidad_medida: 'kg', cantidad: 10 },
+      ]);
+      materiaPrimaModel.ajustarStock.mockResolvedValue({ id: 5, nombre: 'Choclo', stock: -8, stock_minimo: 1 });
+      avisoModelMP.buscarPendiente.mockResolvedValue(null);
+      const res = await enviar();
+      expect(res.status).toBe(200);
+      expect(avisoModelMP.crear).toHaveBeenCalledWith({ materiaPrimaId: 5, stockAlGenerar: -8 });
+    });
+
+    it('200 sin configuración de materia prima se trata como apagado y no toca materia prima', async () => {
+      prepararEnvio('abierta');
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue(undefined);
+      const res = await enviar();
+      expect(res.status).toBe(200);
+      expect(recetaProductoModel.listarPorProductos).not.toHaveBeenCalled();
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+      expect(recetaComandaDescuentoModel.registrar).not.toHaveBeenCalled();
+    });
+
+    it('200 con el interruptor prendido y el producto sin receta no toca materia prima', async () => {
+      prepararEnvio('abierta');
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: true });
+      recetaProductoModel.listarPorProductos.mockResolvedValue([]);
+      const res = await enviar();
+      expect(res.status).toBe(200);
+      expect(recetaProductoModel.listarPorProductos).toHaveBeenCalledWith([1], expect.any(Function));
+      expect(materiaPrimaModel.ajustarStock).not.toHaveBeenCalled();
+      expect(movimientoMateriaPrimaModel.registrar).not.toHaveBeenCalled();
+      expect(recetaComandaDescuentoModel.registrar).not.toHaveBeenCalled();
+    });
+
+    it('409 si la comanda cambió de estado en paralelo al enviar desde abierta', async () => {
+      prepararEnvio('abierta');
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: false });
+      comandaModel.cambiarEstado.mockResolvedValue(null);
+      const res = await enviar();
+      expect(comandaModel.cambiarEstado).toHaveBeenCalledWith(1, 'en_preparacion', expect.any(Function), 'abierta');
+      expect(res.status).toBe(409);
     });
 
     it('400 PATCH estado ya no acepta en_preparacion (se usa /enviar)', async () => {
@@ -638,6 +686,7 @@ describe('/api/comandas', () => {
       expect(productoModel.ajustarStock).toHaveBeenCalledTimes(1);
       expect(productoModel.ajustarStock).toHaveBeenCalledWith(1, 2, expect.any(Function));
     });
+
   });
 
   // Ata el valor exacto que confirmar() escribe en el snapshot con lo que anular() debe revertir,
