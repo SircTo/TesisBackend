@@ -573,7 +573,16 @@ async function solicitarCuenta(id, actorId) {
   if (comanda.estado !== 'entregada') {
     throw new ApiError(409, 'Solo se puede solicitar la cuenta de una comanda entregada.');
   }
-  await mesaModel.cambiarEstado(comanda.mesa_id, 'pagando');
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    // Re-chequear bajo el lock de la comanda: un envío concurrente pudo
+    // devolverla a en_preparacion después de la lectura de arriba.
+    const bloqueada = await comandaModel.bloquearPorId(id, exec);
+    if (!bloqueada || bloqueada.estado !== 'entregada') {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se solicitaba la cuenta; volvé a intentarlo.');
+    }
+    await mesaModel.cambiarEstado(comanda.mesa_id, 'pagando', exec);
+  });
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'solicitar_cuenta', entidad: 'comandas', entidadId: id,
     detalle: `Solicitó la cuenta de la comanda #${id}`,

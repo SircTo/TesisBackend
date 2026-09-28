@@ -573,11 +573,21 @@ describe('/api/comandas', () => {
   describe('solicitar cuenta', () => {
     it('200 marca la mesa como pagando para una comanda entregada', async () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'entregada', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'entregada' });
       detalleModel.listarPorComanda.mockResolvedValue([]);
       mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'pagando' });
       const res = await request(app).post('/api/comandas/1/solicitar-cuenta').set('Authorization', GARZON());
       expect(res.status).toBe(200);
-      expect(mesaModel.cambiarEstado).toHaveBeenCalledWith(1, 'pagando');
+      expect(comandaModel.bloquearPorId).toHaveBeenCalledWith(1, expect.any(Function));
+      expect(mesaModel.cambiarEstado).toHaveBeenCalledWith(1, 'pagando', expect.any(Function));
+    });
+
+    it('409 si bajo el lock la comanda ya no está entregada (cambió en paralelo)', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'entregada', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
+      const res = await request(app).post('/api/comandas/1/solicitar-cuenta').set('Authorization', GARZON());
+      expect(res.status).toBe(409);
+      expect(mesaModel.cambiarEstado).not.toHaveBeenCalled();
     });
 
     it('409 si la comanda no está entregada', async () => {
