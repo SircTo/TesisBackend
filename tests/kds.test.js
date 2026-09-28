@@ -12,7 +12,14 @@ const comandaModel = require('../src/models/comanda.model');
 const app = require('../src/app');
 const { tokenPara } = require('./helpers');
 
-const como = (rol) => `Bearer ${tokenPara(rol)}`;
+// El usuario que devuelve la base tiene el mismo rol que el último token armado,
+// salvo que el test sobreescriba buscarPorId.
+let rolActual;
+const como = (rol) => {
+  rolActual = rol;
+  return `Bearer ${tokenPara(rol)}`;
+};
+const usuarioDelToken = async () => ({ id: 1, estado: 'activo', rol: rolActual });
 
 const FILAS = [
   { envio_id: 31, numero: 2, comanda_id: 25, created_at: '2026-09-27T20:00:00Z', mesa_numero: 5, zona_nombre: 'Primer piso',
@@ -26,7 +33,7 @@ const FILAS = [
 describe('/api/kds', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    usuarioModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'activo' });
+    usuarioModel.buscarPorId.mockImplementation(usuarioDelToken);
     kdsModel.listarPendientes.mockResolvedValue(FILAS);
     kdsModel.listarRecientes.mockResolvedValue([]);
   });
@@ -40,6 +47,13 @@ describe('/api/kds', () => {
     usuarioModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'inactivo' });
     const res = await request(app).get('/api/kds?area=cocina').set('Authorization', como('cocina'));
     expect(res.status).toBe(401);
+  });
+
+  it('401 si al usuario le cambiaron el rol: el token viejo deja de servir', async () => {
+    usuarioModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'activo', rol: 'barra' });
+    const res = await request(app).get('/api/kds?area=cocina').set('Authorization', como('cocina'));
+    expect(res.status).toBe(401);
+    expect(kdsModel.listarPendientes).not.toHaveBeenCalled();
   });
 
   it('400 con un área inválida', async () => {
@@ -145,7 +159,7 @@ describe('/api/kds', () => {
 describe('cuentas de estación fuera del KDS', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    usuarioModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'activo' });
+    usuarioModel.buscarPorId.mockImplementation(usuarioDelToken);
     kdsModel.listarPendientes.mockResolvedValue([]);
     kdsModel.listarRecientes.mockResolvedValue([]);
     comandaModel.listar.mockResolvedValue([]);
