@@ -37,6 +37,11 @@ function porIdUnico(lista) {
   return [...mapa.values()];
 }
 
+// Copia de los ítems ordenada por producto_id (orden estable de locks sobre productos).
+function porProductoId(items) {
+  return [...items].sort((a, b) => a.producto_id - b.producto_id);
+}
+
 /** Calcula subtotal, descuento por tipo de cliente y total (en pesos, enteros). */
 function calcularResumen(comanda, items) {
   let subtotal = 0;
@@ -387,7 +392,10 @@ async function enviar(id, actorId) {
       }
     }
 
-    for (const it of items) {
+    // Siempre en orden de producto_id: dos envíos concurrentes de comandas
+    // distintas que comparten productos bloquean sus filas en el mismo orden
+    // y no pueden caer en un deadlock.
+    for (const it of porProductoId(items)) {
       const prod = await productoModel.ajustarStock(it.producto_id, -it.cantidad, exec);
       if (!prod) throw new ApiError(409, `Stock insuficiente para "${it.producto_nombre}".`);
       await movimientoModel.registrar(
@@ -514,7 +522,8 @@ async function anular(id, actorId) {
       }
     }
 
-    for (const it of items) {
+    // Mismo orden de producto_id que enviar() (evita deadlocks entre ambas).
+    for (const it of porProductoId(items)) {
       const prod = await productoModel.ajustarStock(it.producto_id, it.cantidad, exec);
       await movimientoModel.registrar(
         { productoId: it.producto_id, usuarioId: actorId, tipo: 'ingreso', cantidad: it.cantidad, motivo: `Anulación comanda #${id}` },

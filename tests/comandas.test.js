@@ -406,6 +406,17 @@ describe('/api/comandas', () => {
       expect(res.status).toBe(409);
     });
 
+    it('ajusta el stock en orden de producto_id (evita deadlocks entre envíos concurrentes)', async () => {
+      prepararEnvio('abierta', [
+        { ...ITEM, id: 12, producto_id: 3, cantidad: 1 },
+        { ...ITEM, id: 10, producto_id: 1, cantidad: 2 },
+      ]);
+      configuracionMateriaPrimaModel.obtener.mockResolvedValue({ descuenta_automatico: false });
+      const res = await enviar();
+      expect(res.status).toBe(200);
+      expect(productoModel.ajustarStock.mock.calls.map((c) => c[0])).toEqual([1, 3]);
+    });
+
     it('400 PATCH estado ya no acepta en_preparacion (se usa /enviar)', async () => {
       const res = await request(app).patch('/api/comandas/1/estado').set('Authorization', GARZON()).send({ estado: 'en_preparacion' });
       expect(res.status).toBe(400);
@@ -687,6 +698,21 @@ describe('/api/comandas', () => {
       expect(productoModel.ajustarStock).toHaveBeenCalledWith(1, 2, expect.any(Function));
     });
 
+    it('devuelve el stock en orden de producto_id (mismo orden de lock que enviar)', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, mesa_id: 1, estado: 'en_preparacion' });
+      detalleModel.listarPorComanda.mockResolvedValue([
+        { id: 11, producto_id: 4, producto_nombre: 'Té', cantidad: 3, precio_unitario: 900, descuento_porcentaje: '0', envio_id: 50 },
+        { id: 10, producto_id: 2, producto_nombre: 'Café', cantidad: 2, precio_unitario: 1000, descuento_porcentaje: '0', envio_id: 50 },
+      ]);
+      productoModel.ajustarStock.mockResolvedValue({ id: 1, stock: 10, stock_minimo: 5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      recetaComandaDescuentoModel.listarPorComandaDetalleIds.mockResolvedValue([]);
+      mesaModel.cambiarEstado.mockResolvedValue({ id: 1, estado: 'libre' });
+      const res = await request(app).post('/api/comandas/1/anular').set('Authorization', ADMIN());
+      expect(res.status).toBe(200);
+      expect(productoModel.ajustarStock.mock.calls.map((c) => c[0])).toEqual([2, 4]);
+    });
   });
 
   // Ata el valor exacto que confirmar() escribe en el snapshot con lo que anular() debe revertir,
