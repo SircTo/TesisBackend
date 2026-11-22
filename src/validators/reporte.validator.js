@@ -1,6 +1,8 @@
 'use strict';
 
 const ApiError = require('../utils/apiError');
+const { esFechaValida } = require('./producto.validator');
+const { diasEntre } = require('../utils/periodo');
 
 const AREAS = ['cocina', 'barra'];
 const PERIODOS = ['diario', 'semanal', 'mensual'];
@@ -85,7 +87,62 @@ function validarFiltrosStock(q = {}) {
   return { area, soloBajoMinimo: q.bajo_minimo === 'true', ...parsePaginacion(q) };
 }
 
+const MAX_DIAS_PANEL = 731;
+const MAX_PRODUCTOS_PANEL = 10;
+const PESTANAS_EXPORT = ['ventas', 'productos', 'operacion', 'detalle'];
+const LISTADOS_DETALLE = ['ventas', 'stock', 'movimientos'];
+
+function parseFechaPanel(valor, nombre) {
+  if (valor === undefined) throw new ApiError(400, `${nombre} es obligatorio (YYYY-MM-DD).`);
+  if (!esFechaValida(valor)) throw new ApiError(400, `${nombre} debe ser una fecha válida con formato YYYY-MM-DD.`);
+  return valor;
+}
+
+function parseProductoIds(valor) {
+  if (valor === undefined) return undefined;
+  const ids = String(valor).split(',').map((x) => (/^\d+$/.test(x.trim()) ? Number(x.trim()) : NaN));
+  if (ids.length > MAX_PRODUCTOS_PANEL || !ids.every(esEnteroPositivo)) {
+    throw new ApiError(400, `producto_ids debe ser una lista de hasta ${MAX_PRODUCTOS_PANEL} enteros positivos separados por coma.`);
+  }
+  return ids;
+}
+
+function validarPanel(q = {}) {
+  const desde = parseFechaPanel(q.desde, 'desde');
+  const hasta = parseFechaPanel(q.hasta, 'hasta');
+  if (hasta < desde) throw new ApiError(400, 'hasta no puede ser anterior a desde.');
+  if (diasEntre(desde, hasta) > MAX_DIAS_PANEL) {
+    throw new ApiError(400, `El rango no puede superar ${MAX_DIAS_PANEL} días.`);
+  }
+  return {
+    desde,
+    hasta,
+    categoriaId: parseIdOpcional(q.categoria_id, 'categoria_id'),
+    productoIds: parseProductoIds(q.producto_ids),
+  };
+}
+
+function validarExport(pestana, q = {}) {
+  if (!PESTANAS_EXPORT.includes(pestana)) {
+    throw new ApiError(400, `pestaña debe ser una de: ${PESTANAS_EXPORT.join(', ')}.`);
+  }
+  if (pestana !== 'detalle') return { pestana, ...validarPanel(q) };
+  if (!LISTADOS_DETALLE.includes(q.listado)) {
+    throw new ApiError(400, `listado debe ser uno de: ${LISTADOS_DETALLE.join(', ')}.`);
+  }
+  const validadores = {
+    ventas: validarFiltrosVentas,
+    stock: validarFiltrosStock,
+    movimientos: validarFiltrosMovimientos,
+  };
+  // El export trae todo el listado: se descarta la paginación.
+  const { page, pageSize, ...filtros } = validadores[q.listado](q);
+  return { pestana, listado: q.listado, ...filtros };
+}
+
 module.exports = {
+  validarPanel,
+  validarExport,
   validarFiltrosVentas,
   validarRango,
   validarResumen,

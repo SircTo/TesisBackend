@@ -159,4 +159,4 @@ function validarRevision(body = {}) {
   return items;
 }
 
-module.exports = { validarCrear, validarActualizar, validarAjusteStock, validarFiltros, validarRevision };
+module.exports = { esFechaValida, validarCrear, validarActualizar, validarAjusteStock, validarFiltros, validarRevision };
