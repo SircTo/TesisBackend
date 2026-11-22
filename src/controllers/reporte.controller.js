@@ -1,6 +1,7 @@
 'use strict';
 
 const reporteService = require('../services/reporte.service');
+const reportePanelService = require('../services/reportePanel.service');
 const V = require('../validators/reporte.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -34,4 +35,9 @@ const resumen = asyncHandler(async (req, res) => {
   res.json(await reporteService.resumenPorPeriodo(V.validarResumen(req.query)));
 });
 
-module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos, resumen };
+// GET /api/reportes/panel/ventas
+const panelVentas = asyncHandler(async (req, res) => {
+  res.json(await reportePanelService.panelVentas(V.validarPanel(req.query)));
+});
+
+module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos, resumen, panelVentas };

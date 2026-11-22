@@ -17,4 +17,7 @@ router.get('/resumen', ctrl.resumen);
 router.get('/stock', ctrl.stock);
 router.get('/movimientos', ctrl.movimientos);
 
+// Paneles por pestaña (período actual comparado con el anterior).
+router.get('/panel/ventas', ctrl.panelVentas);
+
 module.exports = router;
