@@ -59,7 +59,7 @@ async function buscarItem(id) {
 async function marcarListo(id, listo) {
   const { rows } = await query(
     `UPDATE comanda_detalle
-     SET listo = $2, listo_at = CASE WHEN $2 THEN now() ELSE NULL END
+     SET listo = $2, listo_at = CASE WHEN $2 THEN now() ELSE NULL END, listo_por_kds = $2
      WHERE id = $1 AND entregado = false
      RETURNING id, listo, listo_at`,
     [id, listo]
@@ -80,7 +80,7 @@ async function buscarEnvio(id) {
 async function marcarEnvioListo(envioId, area) {
   const { rowCount } = await query(
     `UPDATE comanda_detalle cd
-     SET listo = true, listo_at = now()
+     SET listo = true, listo_at = now(), listo_por_kds = true
      FROM productos p
      WHERE p.id = cd.producto_id AND cd.envio_id = $1 AND p.area = $2
        AND cd.listo = false AND cd.entregado = false`,
