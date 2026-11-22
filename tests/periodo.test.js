@@ -55,6 +55,16 @@ describe('resolverPeriodo', () => {
     expect(p.incluyeHoy).toBe(true);
   });
 
+  it('desde posterior a hoy lanza 400', () => {
+    let err;
+    try {
+      resolverPeriodo({ desde: '2026-12-01', hasta: '2026-12-05', ahora: AHORA });
+    } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(400);
+    expect(err.message).toMatch(/posterior a hoy/);
+  });
+
   it.each([[31, 'dia'], [32, 'semana'], [183, 'semana'], [184, 'mes']])('%i días → %s', (n, g) => {
     const hasta = '2026-09-30';
     const p = resolverPeriodo({ desde: sumarDias(hasta, -(n - 1)), hasta, ahora: AHORA });

@@ -1,5 +1,6 @@
 'use strict';
 
+const ApiError = require('./apiError');
 const ZONA = 'America/Santiago';
 
 const formateador = new Intl.DateTimeFormat('sv-SE', {
@@ -43,6 +44,7 @@ function granularidadPara(dias) {
 // Los timestamps son locales (Chile) y el fin es exclusivo.
 function resolverPeriodo({ desde, hasta, ahora }) {
   const hoy = ahora.slice(0, 10);
+  if (desde > hoy) throw new ApiError(400, 'desde no puede ser posterior a hoy.');
   const hastaEfectivo = hasta > hoy ? hoy : hasta;
   const dias = diasEntre(desde, hastaEfectivo);
   const incluyeHoy = hastaEfectivo === hoy;
