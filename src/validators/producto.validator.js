@@ -16,6 +16,8 @@ function esFechaValida(v) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
+const MSG_COSTO = 'El costo debe ser un entero mayor o igual a 0.';
+
 function validarCrear(body = {}) {
   const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
   if (!nombre) throw new ApiError(400, 'El nombre del producto es obligatorio.');
@@ -37,6 +39,9 @@ function validarCrear(body = {}) {
   if (body.disponibilidad !== undefined && typeof body.disponibilidad !== 'boolean') {
     throw new ApiError(400, 'disponibilidad debe ser booleano (true/false).');
   }
+  if (body.costo !== undefined && body.costo !== null && !esEnteroNoNegativo(body.costo)) {
+    throw new ApiError(400, MSG_COSTO);
+  }
   if (body.fecha_caducidad !== undefined && body.fecha_caducidad !== null && !esFechaValida(body.fecha_caducidad)) {
     throw new ApiError(400, 'fecha_caducidad debe tener el formato AAAA-MM-DD.');
   }
@@ -49,6 +54,7 @@ function validarCrear(body = {}) {
     disponibilidad: body.disponibilidad,
     area: body.area,
     fechaCaducidad: body.fecha_caducidad,
+    costo: body.costo,
   };
 }
 
@@ -88,6 +94,10 @@ function validarActualizar(body = {}) {
       throw new ApiError(400, 'fecha_caducidad debe tener el formato AAAA-MM-DD.');
     }
     cambios.fechaCaducidad = body.fecha_caducidad; // null explícito = borrar la fecha
+  }
+  if (body.costo !== undefined) {
+    if (body.costo !== null && !esEnteroNoNegativo(body.costo)) throw new ApiError(400, MSG_COSTO);
+    cambios.costo = body.costo; // null explícito = borrar el costo
   }
   if (Object.keys(cambios).length === 0) {
     throw new ApiError(400, 'No se enviaron cambios para actualizar.');

@@ -142,6 +142,51 @@ describe('/api/productos', () => {
     expect(productoModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ fechaCaducidad: null }));
   });
 
+  describe('costo opcional', () => {
+    it('201 crea un producto con costo y lo pasa al modelo', async () => {
+      productoModel.crear.mockResolvedValue({ id: 1, nombre: 'Yogurt', costo: 1200 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/productos')
+        .set('Authorization', COCINA())
+        .send({ nombre: 'Yogurt', precio: 2000, area: 'barra', costo: 1200 });
+      expect(res.status).toBe(201);
+      expect(productoModel.crear).toHaveBeenCalledWith(
+        expect.objectContaining({ costo: 1200 }),
+        expect.any(Function)
+      );
+    });
+
+    it.each([-1, 1.5, 'abc'])('400 al crear con costo inválido (%p)', async (costo) => {
+      const res = await request(app)
+        .post('/api/productos')
+        .set('Authorization', COCINA())
+        .send({ nombre: 'Yogurt', precio: 2000, area: 'barra', costo });
+      expect(res.status).toBe(400);
+      expect(res.body.message || res.body.error || JSON.stringify(res.body)).toMatch(/costo/i);
+    });
+
+    it('400 al actualizar con costo inválido', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Yogurt' });
+      const res = await request(app)
+        .put('/api/productos/1')
+        .set('Authorization', COCINA())
+        .send({ costo: -5 });
+      expect(res.status).toBe(400);
+    });
+
+    it('200 borra el costo enviando null', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Yogurt' });
+      productoModel.actualizar.mockResolvedValue({ id: 1, nombre: 'Yogurt', costo: null });
+      const res = await request(app)
+        .put('/api/productos/1')
+        .set('Authorization', COCINA())
+        .send({ costo: null });
+      expect(res.status).toBe(200);
+      expect(productoModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ costo: null }));
+    });
+  });
+
   describe('GET /por-vencer', () => {
     it('403 un garzón no puede ver los productos por vencer', async () => {
       const res = await request(app).get('/api/productos/por-vencer').set('Authorization', GARZON());

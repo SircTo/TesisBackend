@@ -15,6 +15,8 @@ function esFechaValida(v) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
+const MSG_COSTO = 'El costo unitario debe ser un número mayor o igual a 0.';
+
 function validarCrear(body = {}) {
   const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
   if (!nombre) throw new ApiError(400, 'El nombre de la materia prima es obligatorio.');
@@ -29,9 +31,13 @@ function validarCrear(body = {}) {
   if (body.fecha_caducidad !== undefined && body.fecha_caducidad !== null && !esFechaValida(body.fecha_caducidad)) {
     throw new ApiError(400, 'fecha_caducidad debe tener el formato AAAA-MM-DD.');
   }
+  if (body.costo_unitario !== undefined && body.costo_unitario !== null && !esNumeroNoNegativo(body.costo_unitario)) {
+    throw new ApiError(400, MSG_COSTO);
+  }
   return {
     nombre, unidadMedida, stock: body.stock, stockMinimo: body.stock_minimo,
     fechaCaducidad: body.fecha_caducidad,
+    costoUnitario: body.costo_unitario,
   };
 }
 
@@ -62,6 +68,10 @@ function validarActualizar(body = {}) {
       throw new ApiError(400, 'fecha_caducidad debe tener el formato AAAA-MM-DD.');
     }
     cambios.fechaCaducidad = body.fecha_caducidad; // null explícito = borrar la fecha
+  }
+  if (body.costo_unitario !== undefined) {
+    if (body.costo_unitario !== null && !esNumeroNoNegativo(body.costo_unitario)) throw new ApiError(400, MSG_COSTO);
+    cambios.costoUnitario = body.costo_unitario; // null explícito = borrar el costo
   }
   if (Object.keys(cambios).length === 0) {
     throw new ApiError(400, 'No se enviaron cambios para actualizar.');

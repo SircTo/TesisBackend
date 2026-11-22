@@ -4,7 +4,7 @@ const { query } = require('../config/db');
 
 // fecha_caducidad se castea a texto (AAAA-MM-DD): ver la misma nota en
 // producto.model.js (evita el corrimiento de zona horaria de Date→ISO).
-const CAMPOS = "id, nombre, unidad_medida, stock, stock_minimo, estado, to_char(fecha_caducidad, 'YYYY-MM-DD') AS fecha_caducidad, created_at";
+const CAMPOS = "id, nombre, unidad_medida, stock, stock_minimo, estado, to_char(fecha_caducidad, 'YYYY-MM-DD') AS fecha_caducidad, costo_unitario::float AS costo_unitario, created_at";
 
 // Umbral fijo (no configurable, YAGNI), mismo criterio que productos: con
 // cuántos días de anticipación se considera "por vencer". Se calcula al
@@ -57,28 +57,29 @@ async function buscarPorId(id) {
 }
 
 // exec permite ejecutar dentro de una transacción (recibe client.query).
-async function crear({ nombre, unidadMedida, stock, stockMinimo, fechaCaducidad }, exec = query) {
+async function crear({ nombre, unidadMedida, stock, stockMinimo, fechaCaducidad, costoUnitario }, exec = query) {
   const { rows } = await exec(
-    `INSERT INTO materias_primas (nombre, unidad_medida, stock, stock_minimo, fecha_caducidad)
-     VALUES ($1, $2, COALESCE($3, 0::numeric), COALESCE($4, 0::numeric), $5)
+    `INSERT INTO materias_primas (nombre, unidad_medida, stock, stock_minimo, fecha_caducidad, costo_unitario)
+     VALUES ($1, $2, COALESCE($3, 0::numeric), COALESCE($4, 0::numeric), $5, $6)
      RETURNING ${CAMPOS}`,
-    [nombre, unidadMedida, stock ?? null, stockMinimo ?? null, fechaCaducidad || null]
+    [nombre, unidadMedida, stock ?? null, stockMinimo ?? null, fechaCaducidad || null, costoUnitario ?? null]
   );
   return mapear(rows[0]);
 }
 
 // Actualiza datos de la materia prima SIN tocar el stock (el stock se ajusta aparte).
-async function actualizar(id, { nombre, unidadMedida, stockMinimo, estado, fechaCaducidad }) {
+async function actualizar(id, { nombre, unidadMedida, stockMinimo, estado, fechaCaducidad, costoUnitario }) {
   const { rows } = await query(
     `UPDATE materias_primas SET
        nombre          = COALESCE($2, nombre),
        unidad_medida   = COALESCE($3, unidad_medida),
        stock_minimo    = COALESCE($4, stock_minimo),
        estado          = COALESCE($5, estado),
-       fecha_caducidad = CASE WHEN $6 THEN $7 ELSE fecha_caducidad END
+       fecha_caducidad = CASE WHEN $6 THEN $7 ELSE fecha_caducidad END,
+       costo_unitario  = CASE WHEN $8 THEN $9::numeric ELSE costo_unitario END
      WHERE id = $1
      RETURNING ${CAMPOS}`,
-    [id, nombre || null, unidadMedida || null, stockMinimo ?? null, estado || null, fechaCaducidad !== undefined, fechaCaducidad || null]
+    [id, nombre || null, unidadMedida || null, stockMinimo ?? null, estado || null, fechaCaducidad !== undefined, fechaCaducidad || null, costoUnitario !== undefined, costoUnitario ?? null]
   );
   return mapear(rows[0]);
 }

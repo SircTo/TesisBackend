@@ -132,6 +132,50 @@ describe('/api/materias-primas', () => {
     expect(materiaPrimaModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ fechaCaducidad: null }));
   });
 
+  describe('costo unitario opcional', () => {
+    it('201 crea una materia prima con costo_unitario decimal', async () => {
+      materiaPrimaModel.crear.mockResolvedValue({ id: 1, nombre: 'Leche', costo_unitario: 3500.5 });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/materias-primas')
+        .set('Authorization', COCINA())
+        .send({ nombre: 'Leche', unidad_medida: 'litros', costo_unitario: 3500.5 });
+      expect(res.status).toBe(201);
+      expect(materiaPrimaModel.crear).toHaveBeenCalledWith(
+        expect.objectContaining({ costoUnitario: 3500.5 }),
+        expect.any(Function)
+      );
+    });
+
+    it.each([-1, 'abc'])('400 al crear con costo_unitario inválido (%p)', async (costo) => {
+      const res = await request(app)
+        .post('/api/materias-primas')
+        .set('Authorization', COCINA())
+        .send({ nombre: 'Leche', unidad_medida: 'litros', costo_unitario: costo });
+      expect(res.status).toBe(400);
+    });
+
+    it('400 al actualizar con costo_unitario negativo', async () => {
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Leche' });
+      const res = await request(app)
+        .put('/api/materias-primas/1')
+        .set('Authorization', COCINA())
+        .send({ costo_unitario: -1 });
+      expect(res.status).toBe(400);
+    });
+
+    it('200 borra el costo_unitario enviando null', async () => {
+      materiaPrimaModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Leche' });
+      materiaPrimaModel.actualizar.mockResolvedValue({ id: 1, nombre: 'Leche', costo_unitario: null });
+      const res = await request(app)
+        .put('/api/materias-primas/1')
+        .set('Authorization', COCINA())
+        .send({ costo_unitario: null });
+      expect(res.status).toBe(200);
+      expect(materiaPrimaModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ costoUnitario: null }));
+    });
+  });
+
   describe('GET /por-vencer', () => {
     it('403 un garzón no puede ver las materias primas por vencer', async () => {
       const res = await request(app).get('/api/materias-primas/por-vencer').set('Authorization', GARZON());

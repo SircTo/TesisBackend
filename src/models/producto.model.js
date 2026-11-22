@@ -7,7 +7,7 @@ const { query } = require('../config/db');
 // la zona horaria del servidor y puede correr el día — el cast evita ese
 // redondeo, igual que ya se convierte explícitamente NUMERIC en otras partes.
 const CAMPOS =
-  "id, nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, estado, to_char(fecha_caducidad, 'YYYY-MM-DD') AS fecha_caducidad, created_at";
+  "id, nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, estado, to_char(fecha_caducidad, 'YYYY-MM-DD') AS fecha_caducidad, costo, created_at";
 
 // Umbral fijo (no configurable, YAGNI): con cuántos días de anticipación se
 // considera "por vencer" un producto. No hay tabla de avisos ni tarea
@@ -68,18 +68,18 @@ async function buscarPorId(id) {
 }
 
 // exec permite ejecutar dentro de una transacción (recibe client.query).
-async function crear({ nombre, categoriaId, precio, stock, stockMinimo, disponibilidad, area, fechaCaducidad }, exec = query) {
+async function crear({ nombre, categoriaId, precio, stock, stockMinimo, disponibilidad, area, fechaCaducidad, costo }, exec = query) {
   const { rows } = await exec(
-    `INSERT INTO productos (nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, fecha_caducidad)
-     VALUES ($1, $2, $3, COALESCE($4, 0), COALESCE($5, 0), COALESCE($6, true), $7, $8)
+    `INSERT INTO productos (nombre, categoria_id, precio, stock, stock_minimo, disponibilidad, area, fecha_caducidad, costo)
+     VALUES ($1, $2, $3, COALESCE($4, 0), COALESCE($5, 0), COALESCE($6, true), $7, $8, $9)
      RETURNING ${CAMPOS}`,
-    [nombre, categoriaId || null, precio, stock ?? null, stockMinimo ?? null, disponibilidad ?? null, area, fechaCaducidad || null]
+    [nombre, categoriaId || null, precio, stock ?? null, stockMinimo ?? null, disponibilidad ?? null, area, fechaCaducidad || null, costo ?? null]
   );
   return rows[0];
 }
 
 // Actualiza datos del producto SIN tocar el stock (el stock se ajusta aparte, RF_17).
-async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, disponibilidad, area, estado, fechaCaducidad }) {
+async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, disponibilidad, area, estado, fechaCaducidad, costo }) {
   const { rows } = await query(
     `UPDATE productos SET
        nombre         = COALESCE($2, nombre),
@@ -89,13 +89,15 @@ async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, dispon
        disponibilidad = COALESCE($6, disponibilidad),
        area           = COALESCE($7, area),
        estado         = COALESCE($8, estado),
-       fecha_caducidad = CASE WHEN $9 THEN $10 ELSE fecha_caducidad END
+       fecha_caducidad = CASE WHEN $9 THEN $10 ELSE fecha_caducidad END,
+       costo          = CASE WHEN $11 THEN $12 ELSE costo END
      WHERE id = $1
      RETURNING ${CAMPOS}`,
     [
       id, nombre || null, categoriaId || null, precio ?? null, stockMinimo ?? null,
       disponibilidad ?? null, area || null, estado || null,
       fechaCaducidad !== undefined, fechaCaducidad || null,
+      costo !== undefined, costo ?? null,
     ]
   );
   return rows[0] || null;
