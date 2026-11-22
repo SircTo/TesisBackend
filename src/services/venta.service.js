@@ -82,6 +82,7 @@ async function crear(datos, actorId) {
           exec
         );
       }
+      await detalleModel.grabarCostos(datos.comandaId, exec);
       // estadoEsperado='entregada' evita cobrar una comanda a la que, entre la
       // lectura de arriba y este punto, se le agregó un ítem sin enviar (lo que
       // la habría devuelto a 'en_preparacion').

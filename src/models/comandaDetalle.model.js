@@ -129,7 +129,34 @@ async function marcarTodosEntregados(comandaId, exec = query) {
   );
 }
 
+// Guarda en cada ítem de la comanda el costo unitario vigente al cobrar (snapshot,
+// para que cambios futuros de costos no alteren reportes pasados). Orden de la
+// regla: costo propio del producto; si no, receta completa (solo si tiene
+// insumos y todos tienen costo); si no, NULL (sin costo).
+async function grabarCostos(comandaId, exec = query) {
+  await exec(
+    `UPDATE comanda_detalle cd
+     SET costo_unitario = sub.costo
+     FROM (
+       SELECT p.id,
+              COALESCE(p.costo,
+                CASE WHEN COUNT(rp.materia_prima_id) > 0 AND bool_and(mp.costo_unitario IS NOT NULL)
+                     THEN ROUND(SUM(rp.cantidad * mp.costo_unitario))::int
+                END
+              ) AS costo
+       FROM productos p
+       LEFT JOIN receta_producto rp ON rp.producto_id = p.id
+       LEFT JOIN materias_primas mp ON mp.id = rp.materia_prima_id
+       WHERE p.id IN (SELECT producto_id FROM comanda_detalle WHERE comanda_id = $1)
+       GROUP BY p.id
+     ) sub
+     WHERE cd.producto_id = sub.id AND cd.comanda_id = $1`,
+    [comandaId]
+  );
+}
+
 module.exports = {
+  grabarCostos,
   listarPorComanda, listarSinEnviar, asignarEnvio, hayPorEnviar, buscarPorId, buscarEnComandaPorProducto,
   actualizarCantidad, agregar, eliminar, marcarEntregado, todosEntregados, marcarTodosEntregados,
 };

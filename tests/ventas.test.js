@@ -119,6 +119,8 @@ describe('/api/ventas', () => {
     expect(res.status).toBe(201);
     expect(res.body.total).toBe(2000);
     expect(res.body.pagos).toHaveLength(1);
+    expect(detalleModel.grabarCostos).toHaveBeenCalledTimes(1);
+    expect(detalleModel.grabarCostos).toHaveBeenCalledWith(1, expect.any(Function));
   });
 
   it('201 admite pago dividido entre tipos de pago (RF_20)', async () => {
