@@ -1,5 +1,12 @@
 'use strict';
 
+const request = require('supertest');
+
+jest.mock('../src/models/reporteVentas.model');
+const reporteVentas = require('../src/models/reporteVentas.model');
+
+const app = require('../src/app');
+const { tokenPara } = require('./helpers');
 const { resolverPeriodo, ahoraChile } = require('../src/utils/periodo');
 const { validarPanel, validarExport } = require('../src/validators/reporte.validator');
 const ApiError = require('../src/utils/apiError');
@@ -138,11 +145,21 @@ describe('validarExport', () => {
   });
 });
 
-// Se activan en la Task 4, cuando exista /api/reportes/panel/ventas.
+// El modelo está mockeado: si algo llega a consultarlo, el 400 no vino de la validación.
 describe('GET /api/reportes/panel/ventas (validación)', () => {
-  it.todo('400 sin desde');
-  it.todo('400 con desde=2026-02-30');
-  it.todo('400 con hasta < desde');
-  it.todo('400 con un rango de 732 días');
-  it.todo('400 con producto_ids=1,abc');
+  const ADMIN = () => `Bearer ${tokenPara('administrador')}`;
+  const pedir = (qs) => request(app).get(`/api/reportes/panel/ventas?${qs}`).set('Authorization', ADMIN());
+  const espera400 = async (qs, mensaje) => {
+    const res = await pedir(qs);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(mensaje);
+    expect(reporteVentas.totales).not.toHaveBeenCalled();
+  };
+
+  it('400 sin desde', () => espera400('hasta=2026-10-10', /desde es obligatorio/));
+  it('400 con desde=2026-02-30', () => espera400('desde=2026-02-30&hasta=2026-10-10', /desde debe ser una fecha válida/));
+  it('400 con hasta < desde', () => espera400('desde=2026-10-10&hasta=2026-10-09', /hasta no puede ser anterior a desde/));
+  it('400 con un rango de 732 días', () => espera400('desde=2024-01-01&hasta=2026-01-01', /731 días/));
+  it('400 con producto_ids=1,abc', () => espera400('desde=2026-10-01&hasta=2026-10-10&producto_ids=1,abc', /producto_ids/));
+  it('400 con desde posterior a hoy', () => espera400('desde=2099-01-01&hasta=2099-01-05', /posterior a hoy/));
 });
