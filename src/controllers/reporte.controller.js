@@ -40,4 +40,9 @@ const panelVentas = asyncHandler(async (req, res) => {
   res.json(await reportePanelService.panelVentas(V.validarPanel(req.query)));
 });
 
-module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos, resumen, panelVentas };
+// GET /api/reportes/panel/productos
+const panelProductos = asyncHandler(async (req, res) => {
+  res.json(await reportePanelService.panelProductos(V.validarPanel(req.query)));
+});
+
+module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos, resumen, panelVentas, panelProductos };
