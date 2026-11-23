@@ -45,6 +45,8 @@ const SERIE = `serie AS (
 
 const bucket = (col) => `date_trunc($3::text, ${local(col)})`;
 
-const etiqueta = (b) => `to_char(${b}, $5::text)`;
+// Con semana o mes el primer bucket puede partir antes del inicio (date_trunc):
+// la etiqueta se acota al inicio para no mostrar días fuera del período.
+const etiqueta = (b) => `to_char(GREATEST(${b}, $1::timestamp), $5::text)`;
 
 module.exports = { local, enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta };

@@ -47,6 +47,12 @@ describe('reporteVentas.model', () => {
     expect(ultimaConsulta()[1]).toEqual([R.inicio, R.fin, unidad, `1 ${unidad}`, 'YYYY-MM-DD']);
   });
 
+  it('evolucion no etiqueta el primer bucket antes del inicio del período (semana o mes)', async () => {
+    query.mockResolvedValue({ rows: [] });
+    await reporteVentas.evolucion(R, 'semana');
+    expect(ultimaConsulta()[0]).toMatch(/to_char\(GREATEST\(s\.b, \$1::timestamp\), \$5::text\) AS etiqueta/);
+  });
+
   it('porDiaSemana usa ISODOW sobre los 7 días', async () => {
     query.mockResolvedValue({ rows: [{ dia: 1, monto: '100', cantidad: 1 }] });
     const filas = await reporteVentas.porDiaSemana(R);
