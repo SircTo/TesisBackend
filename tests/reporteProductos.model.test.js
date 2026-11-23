@@ -99,4 +99,33 @@ describe('reporteProductos.model', () => {
     expect(sql).toMatch(/FROM materias_primas WHERE costo_unitario IS NOT NULL/);
     expect(hay).toBe(false);
   });
+  it('detallePorFecha: por día local, categoría y producto, con costo de las líneas que lo tienen', async () => {
+    query.mockResolvedValue({
+      rows: [
+        { fecha: '2026-10-20', categoria: 'Fondos', producto: 'Lomo', cantidad: 3, monto: '27000', costo: '9000' },
+        { fecha: '2026-10-20', categoria: 'Sin categoría', producto: 'Agua', cantidad: 1, monto: '1500', costo: null },
+      ],
+    });
+    const filas = await reporteProductos.detallePorFecha(R, 2);
+    const [sql, params] = ultimaConsulta();
+    expect(sql).toMatch(/FROM ventas v\s+JOIN comanda_detalle cd ON cd\.comanda_id = v\.comanda_id/);
+    expect(sql).toMatch(EN_CHILE);
+    expect(sql).toMatch(/to_char\(\(v\.created_at AT TIME ZONE 'America\/Santiago'\), 'YYYY-MM-DD'\) AS fecha/);
+    expect(sql).toMatch(NETO_LINEA);
+    expect(sql).toMatch(/cd\.cantidad::bigint \* cd\.costo_unitario/);
+    expect(sql).toMatch(/COALESCE\(cat\.nombre, 'Sin categoría'\)/);
+    expect(sql).toMatch(FILTRO_CATEGORIA);
+    expect(params).toEqual([R.inicio, R.fin, 2]);
+    expect(filas).toEqual([
+      { fecha: '2026-10-20', categoria: 'Fondos', producto: 'Lomo', cantidad: 3, monto: 27000, costo: 9000 },
+      { fecha: '2026-10-20', categoria: 'Sin categoría', producto: 'Agua', cantidad: 1, monto: 1500, costo: null },
+    ]);
+  });
+
+  it('detallePorFecha sin categoría pasa null', async () => {
+    query.mockResolvedValue({ rows: [] });
+    await reporteProductos.detallePorFecha(R);
+    expect(ultimaConsulta()[1]).toEqual([R.inicio, R.fin, null]);
+  });
 });
+

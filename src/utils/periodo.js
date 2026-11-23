@@ -14,11 +14,15 @@ const formateador = new Intl.DateTimeFormat('sv-SE', {
   hourCycle: 'h23',
 });
 
-// Hora actual en Santiago, 'YYYY-MM-DD HH:MI:SS', sin depender de la zona de la máquina.
-function ahoraChile() {
-  const p = Object.fromEntries(formateador.formatToParts(new Date()).map((x) => [x.type, x.value]));
+// Un instante (Date o texto ISO) en la hora local de Santiago, 'YYYY-MM-DD HH:MI:SS'.
+function horaChile(instante) {
+  const fecha = instante instanceof Date ? instante : new Date(instante);
+  const p = Object.fromEntries(formateador.formatToParts(fecha).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
+
+// Hora actual en Santiago, sin depender de la zona de la máquina.
+const ahoraChile = () => horaChile(new Date());
 
 const aUtc = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
@@ -69,4 +73,4 @@ function resolverPeriodo({ desde, hasta, ahora }) {
   };
 }
 
-module.exports = { ahoraChile, resolverPeriodo, diasEntre };
+module.exports = { ahoraChile, horaChile, resolverPeriodo, diasEntre };

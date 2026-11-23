@@ -22,4 +22,7 @@ router.get('/panel/ventas', ctrl.panelVentas);
 router.get('/panel/productos', ctrl.panelProductos);
 router.get('/panel/operacion', ctrl.panelOperacion);
 
+// Exportación a Excel de la pestaña (en detalle, del listado elegido).
+router.get('/export/:pestana', ctrl.exportar);
+
 module.exports = router;

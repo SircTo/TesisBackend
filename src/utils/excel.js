@@ -15,6 +15,7 @@ const FORMATOS = {
   monto: '"$"#,##0',
   porcentaje: '0.0%',
   fecha: 'dd/mm/yyyy',
+  fecha_hora: 'dd/mm/yyyy hh:mm',
   dia_semana: 'dddd',
   hora: '0":00"',
 };
@@ -37,16 +38,24 @@ function fechaUtc(valor) {
   return new Date(Date.UTC(a, m - 1, d));
 }
 
+// 'YYYY-MM-DD HH:MI[:SS]' local: se guarda tal cual, sin desplazarlo por zona horaria.
+function fechaHoraUtc(valor) {
+  if (valor instanceof Date) return valor;
+  const [a, m, d, h = 0, min = 0, s = 0] = String(valor).split(/[-T: ]/).map(Number);
+  return new Date(Date.UTC(a, m - 1, d, h, min, s));
+}
+
 function valorCelda(tipo, v) {
   if (v === null || v === undefined || v === '') return null;
   if (tipo === 'fecha' || tipo === 'dia_semana') return fechaUtc(v);
+  if (tipo === 'fecha_hora') return fechaHoraUtc(v);
   if (NUMERICOS.includes(tipo)) return Number(v);
   return v;
 }
 
 function longitud(v, fmt) {
   if (v === null || v === undefined) return 0;
-  if (v instanceof Date) return 10;
+  if (v instanceof Date) return fmt === FORMATOS.fecha_hora ? 16 : 10;
   if (typeof v === 'number') {
     const largo = String(Math.round(v)).length;
     return fmt === FORMATOS.monto ? largo + 3 : largo + 2;

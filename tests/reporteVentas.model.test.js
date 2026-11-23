@@ -108,4 +108,76 @@ describe('reporteVentas.model', () => {
     expect(params).toEqual([R.inicio, R.fin]);
     expect(filas[0].monto).toBe(6000);
   });
+  it('anulaciones usa la fecha de la última anulación de cada comanda', async () => {
+    query.mockResolvedValue({ rows: [] });
+    await reporteVentas.anulaciones(R);
+    expect(ultimaConsulta()[0]).toMatch(/DISTINCT ON \(t\.entidad_id\)/);
+  });
 });
+
+describe('reporteVentas.desglose (export)', () => {
+  const FECHA_LOCAL = /to_char\(\(v\.created_at AT TIME ZONE 'America\/Santiago'\), 'YYYY-MM-DD'\) AS fecha/;
+  const consultaCon = (patron) => query.mock.calls.find(([sql]) => patron.test(sql));
+
+  beforeEach(() => query.mockReset());
+
+  it('hace cinco consultas con [inicio, fin], todas por fecha local de Chile', async () => {
+    query.mockResolvedValue({ rows: [] });
+    const d = await reporteVentas.desglose(R);
+    expect(Object.keys(d)).toEqual(['evolucion', 'medios_pago', 'zonas', 'garzones', 'anulaciones']);
+    expect(query).toHaveBeenCalledTimes(5);
+    query.mock.calls.forEach(([sql, params]) => {
+      expect(sql).toMatch(/AT TIME ZONE 'America\/Santiago'\) >= \$1::timestamp/);
+      expect(sql).toMatch(/'YYYY-MM-DD'\) AS fecha/);
+      expect(params).toEqual([R.inicio, R.fin]);
+    });
+  });
+
+  it('evolucion por fecha y hora locales, con venta neta y solo ventas pagadas', async () => {
+    query.mockImplementation(async (sql) => ({
+      rows: /AS hora/.test(sql) ? [{ fecha: '2026-10-20', hora: 13, monto: '5000', cantidad: 2 }] : [],
+    }));
+    const d = await reporteVentas.desglose(R);
+    const [sql] = consultaCon(/AS hora/);
+    expect(sql).toMatch(FECHA_LOCAL);
+    expect(sql).toMatch(/EXTRACT\(HOUR FROM \(v\.created_at AT TIME ZONE 'America\/Santiago'\)\)::int AS hora/);
+    expect(sql).toMatch(/v\.subtotal - v\.descuento_total/);
+    expect(sql).toMatch(/FROM ventas v/);
+    expect(d.evolucion).toEqual([{ fecha: '2026-10-20', hora: 13, monto: 5000, cantidad: 2 }]);
+  });
+
+  it('medios de pago, zonas y garzones por día local con las reglas del panel', async () => {
+    query.mockImplementation(async (sql) => {
+      if (/p\.tipo_pago/.test(sql)) return { rows: [{ fecha: '2026-10-20', tipo_pago: 'efectivo', monto: '9000', cantidad: 2 }] };
+      if (/AS zona/.test(sql)) return { rows: [{ fecha: '2026-10-20', zona: 'Sin zona', monto: '9000', cantidad: 2 }] };
+      if (/c\.usuario_id/.test(sql)) return { rows: [{ fecha: '2026-10-20', usuario: 'Ana', cantidad_productos: 5, monto: '9000' }] };
+      return { rows: [] };
+    });
+    const d = await reporteVentas.desglose(R);
+    expect(consultaCon(/p\.tipo_pago/)[0]).toMatch(/COUNT\(DISTINCT p\.venta_id\)/);
+    expect(consultaCon(/AS zona/)[0]).toMatch(/COALESCE\(z\.nombre, 'Sin zona'\)/);
+    const [sqlG] = consultaCon(/c\.usuario_id/);
+    expect(sqlG).toMatch(FECHA_LOCAL);
+    expect(sqlG).toMatch(/LATERAL/);
+    expect(sqlG).toMatch(/v\.subtotal - v\.descuento_total/);
+    expect(d.medios_pago).toEqual([{ fecha: '2026-10-20', tipo_pago: 'efectivo', monto: 9000, cantidad: 2 }]);
+    expect(d.zonas[0].monto).toBe(9000);
+    expect(d.garzones).toEqual([{ fecha: '2026-10-20', usuario: 'Ana', cantidad_productos: 5, monto: 9000 }]);
+  });
+
+  it('anulaciones: una fila por comanda, fechada por la anulación en trazabilidad', async () => {
+    query.mockImplementation(async (sql) => ({
+      rows: /trazabilidad/.test(sql)
+        ? [{ fecha: '2026-10-21', usuario: 'Admin', comanda_id: 7, cantidad_productos: 2, monto: '3000' }]
+        : [],
+    }));
+    const d = await reporteVentas.desglose(R);
+    const [sql] = consultaCon(/trazabilidad/);
+    expect(sql).toMatch(/t\.accion = 'anular'/);
+    expect(sql).toMatch(/to_char\(\(a\.anulada_at AT TIME ZONE 'America\/Santiago'\), 'YYYY-MM-DD'\) AS fecha/);
+    expect(sql).toMatch(/a\.comanda_id/);
+    expect(sql).not.toMatch(/JOIN ventas/);
+    expect(d.anulaciones).toEqual([{ fecha: '2026-10-21', usuario: 'Admin', comanda_id: 7, cantidad_productos: 2, monto: 3000 }]);
+  });
+});
+

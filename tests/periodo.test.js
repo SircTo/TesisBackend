@@ -7,7 +7,7 @@ const reporteVentas = require('../src/models/reporteVentas.model');
 
 const app = require('../src/app');
 const { tokenPara } = require('./helpers');
-const { resolverPeriodo, ahoraChile } = require('../src/utils/periodo');
+const { resolverPeriodo, ahoraChile, horaChile } = require('../src/utils/periodo');
 const { validarPanel, validarExport } = require('../src/validators/reporte.validator');
 const ApiError = require('../src/utils/apiError');
 
@@ -21,6 +21,13 @@ const sumarDias = (iso, n) => {
 describe('ahoraChile', () => {
   it('devuelve YYYY-MM-DD HH:MI:SS', () => {
     expect(ahoraChile()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  });
+});
+
+describe('horaChile', () => {
+  it('pasa un instante a la hora local de Santiago (verano UTC-3, invierno UTC-4)', () => {
+    expect(horaChile(new Date('2026-10-21T02:30:00Z'))).toBe('2026-10-20 23:30:00');
+    expect(horaChile('2026-06-15T12:00:00Z')).toBe('2026-06-15 08:00:00');
   });
 });
 

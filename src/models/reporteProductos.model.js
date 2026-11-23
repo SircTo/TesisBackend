@@ -1,7 +1,7 @@
 'use strict';
 
 const { query } = require('../config/db');
-const { enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta } = require('./reporteComun');
+const { enRango, diaLocal, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta } = require('./reporteComun');
 
 // Consultas de la pestaña Productos del panel de reportes.
 // Todas reciben r = { inicio, fin }: timestamps locales de Chile, fin exclusivo.
@@ -10,6 +10,8 @@ const { enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta 
 // categoriaId es opcional: sin él (null) entran todas las categorías.
 
 const NETO_LINEA = 'cd.cantidad * cd.precio_unitario - ROUND(cd.cantidad * cd.precio_unitario * cd.descuento_porcentaje / 100)';
+// Costo congelado de la línea al vender (NULL si el producto no tenía costo).
+const COSTO_LINEA = 'cd.cantidad::bigint * cd.costo_unitario';
 
 const LINEAS_PAGADAS = `FROM ventas v
      JOIN comanda_detalle cd ON cd.comanda_id = v.comanda_id
@@ -104,7 +106,7 @@ function porCategoria({ inicio, fin }) {
 // con costo permiten informar la cobertura del indicador.
 async function cmv({ inicio, fin }, categoriaId) {
   const { rows } = await query(
-    `SELECT COALESCE(SUM(cd.cantidad::bigint * cd.costo_unitario) FILTER (WHERE cd.costo_unitario IS NOT NULL), 0)::bigint AS cmv,
+    `SELECT COALESCE(SUM(${COSTO_LINEA}) FILTER (WHERE cd.costo_unitario IS NOT NULL), 0)::bigint AS cmv,
             COALESCE(SUM(${NETO_LINEA}) FILTER (WHERE cd.costo_unitario IS NOT NULL), 0)::bigint AS netas_con_costo,
             COALESCE(SUM(${NETO_LINEA}), 0)::bigint AS netas_total
      ${LINEAS_PAGADAS}
@@ -123,4 +125,23 @@ async function hayCostos() {
   return rows[0].hay;
 }
 
-module.exports = { productos, cantidadTotal, evolucionProductos, porCategoria, cmv, hayCostos };
+// Detalle crudo para el export: por día local, categoría y producto. El costo suma
+// solo las líneas con costo (igual que el CMV) y queda null si ninguna lo tiene.
+async function detallePorFecha({ inicio, fin }, categoriaId) {
+  const { rows } = await query(
+    `SELECT ${diaLocal('v.created_at')} AS fecha, COALESCE(cat.nombre, 'Sin categoría') AS categoria,
+            p.nombre AS producto,
+            SUM(cd.cantidad)::int AS cantidad,
+            SUM(${NETO_LINEA})::bigint AS monto,
+            SUM(${COSTO_LINEA})::bigint AS costo
+     ${LINEAS_PAGADAS}
+     LEFT JOIN categorias cat ON cat.id = p.categoria_id
+     WHERE ${enRango('v.created_at')} AND ${deCategoria(3)}
+     GROUP BY 1, cat.nombre, p.id, p.nombre
+     ORDER BY 1, categoria, producto`,
+    [inicio, fin, categoriaParam(categoriaId)]
+  );
+  return rows.map((f) => ({ ...f, monto: Number(f.monto), costo: f.costo === null ? null : Number(f.costo) }));
+}
+
+module.exports = { productos, cantidadTotal, evolucionProductos, porCategoria, cmv, hayCostos, detallePorFecha };

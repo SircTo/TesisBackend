@@ -132,4 +132,17 @@ describe('utils/excel', () => {
     expect(nombreArchivo('detalle', '2026-10-20', '2026-10-26', 'movimientos')).toBe('Reporte-Detalle-Movimientos_2026-10-20_2026-10-26.xlsx');
     expect(nombreArchivo('detalle', undefined, '2026-11-22', 'stock')).toBe('Reporte-Detalle-Stock_2026-11-22.xlsx');
   });
+  test('fecha_hora: timestamp local como fecha real con hora', async () => {
+    const libro = nuevo();
+    agregarHoja(libro, {
+      nombre: 'M', titulo: 'M',
+      columnas: [{ header: 'Fecha', key: 'f', tipo: 'fecha_hora' }],
+      filas: [{ f: '2026-10-20 23:30:00' }, { f: null }],
+    });
+    const ws = (await releer(libro)).getWorksheet('M');
+    expect(ws.getCell('A6').value.toISOString()).toBe('2026-10-20T23:30:00.000Z');
+    expect(ws.getCell('A6').numFmt).toBe('dd/mm/yyyy hh:mm');
+    expect(ws.getCell('A7').value).toBeNull();
+  });
 });
+

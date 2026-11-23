@@ -1,7 +1,7 @@
 'use strict';
 
 const { query } = require('../config/db');
-const { local, enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta } = require('./reporteComun');
+const { local, enRango, diaLocal, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta } = require('./reporteComun');
 
 // Consultas de la pestaña Ventas del panel de reportes.
 // Todas reciben r = { inicio, fin }: timestamps locales de Chile, fin exclusivo.
@@ -11,8 +11,26 @@ const { local, enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, et
 
 const NETO = 'v.subtotal - v.descuento_total';
 
-// Indicadores del período. Las líneas se agregan por comanda (LATERAL) antes de
-// unirse a ventas, para no multiplicar las filas de ventas por sus líneas.
+// Productos y monto bruto de las líneas de una comanda, agregados por comanda
+// (LATERAL) antes de unirse, para no multiplicar las filas de ventas por sus líneas.
+const LINEAS = (comandaId) => `CROSS JOIN LATERAL (
+       SELECT SUM(cd.cantidad) AS productos, SUM(cd.cantidad * cd.precio_unitario) AS brutas
+       FROM comanda_detalle cd
+       WHERE cd.comanda_id = ${comandaId}
+     ) l`;
+
+// Comandas anuladas en el período, con quien las anuló y cuándo (la última
+// anulación registrada en trazabilidad de cada comanda).
+const ANULADAS = `anuladas AS (
+       SELECT DISTINCT ON (t.entidad_id) t.entidad_id AS comanda_id, t.usuario_id, t.created_at AS anulada_at
+       FROM trazabilidad t
+       JOIN comandas c ON c.id = t.entidad_id AND c.estado = 'anulada'
+       WHERE t.accion = 'anular' AND t.entidad = 'comandas'
+         AND ${enRango('t.created_at')}
+       ORDER BY t.entidad_id, t.created_at DESC
+     )`;
+
+// Indicadores del período.
 async function totales({ inicio, fin }) {
   const { rows } = await query(
     `SELECT COALESCE(SUM(l.brutas), 0)::bigint AS brutas,
@@ -21,11 +39,7 @@ async function totales({ inicio, fin }) {
             COUNT(*)::int AS cantidad,
             COALESCE(SUM(l.productos), 0)::bigint AS productos
      FROM ventas v
-     CROSS JOIN LATERAL (
-       SELECT SUM(cd.cantidad * cd.precio_unitario) AS brutas, SUM(cd.cantidad) AS productos
-       FROM comanda_detalle cd
-       WHERE cd.comanda_id = v.comanda_id
-     ) l
+     ${LINEAS('v.comanda_id')}
      WHERE ${enRango('v.created_at')}`,
     [inicio, fin]
   );
@@ -125,11 +139,7 @@ function garzones({ inicio, fin }) {
      FROM ventas v
      JOIN comandas c ON c.id = v.comanda_id
      JOIN usuarios u ON u.id = c.usuario_id
-     CROSS JOIN LATERAL (
-       SELECT SUM(cd.cantidad) AS productos
-       FROM comanda_detalle cd
-       WHERE cd.comanda_id = v.comanda_id
-     ) l
+     ${LINEAS('v.comanda_id')}
      WHERE ${enRango('v.created_at')}
      GROUP BY c.usuario_id, u.nombre
      ORDER BY monto DESC, usuario`,
@@ -141,29 +151,82 @@ function garzones({ inicio, fin }) {
 // fecha salen de trazabilidad; el monto es Σ cant × precio de sus líneas.
 function anulaciones({ inicio, fin }) {
   return filasConMontos(
-    `WITH anuladas AS (
-       SELECT DISTINCT ON (t.entidad_id) t.entidad_id AS comanda_id, t.usuario_id
-       FROM trazabilidad t
-       JOIN comandas c ON c.id = t.entidad_id AND c.estado = 'anulada'
-       WHERE t.accion = 'anular' AND t.entidad = 'comandas'
-         AND ${enRango('t.created_at')}
-       ORDER BY t.entidad_id, t.created_at DESC
-     )
+    `WITH ${ANULADAS}
      SELECT a.usuario_id, COALESCE(u.nombre, 'Sin usuario') AS usuario,
             COUNT(*)::int AS comandas,
             COALESCE(SUM(l.productos), 0)::int AS cantidad_productos,
-            COALESCE(SUM(l.monto), 0)::bigint AS monto
+            COALESCE(SUM(l.brutas), 0)::bigint AS monto
      FROM anuladas a
      LEFT JOIN usuarios u ON u.id = a.usuario_id
-     CROSS JOIN LATERAL (
-       SELECT SUM(cd.cantidad) AS productos, SUM(cd.cantidad * cd.precio_unitario) AS monto
-       FROM comanda_detalle cd
-       WHERE cd.comanda_id = a.comanda_id
-     ) l
+     ${LINEAS('a.comanda_id')}
      GROUP BY a.usuario_id, u.nombre
      ORDER BY monto DESC, usuario`,
     [inicio, fin]
   );
 }
 
-module.exports = { totales, evolucion, porDiaSemana, porHora, mediosPago, porZona, garzones, anulaciones };
+// Datos crudos para el export, desglosados por día local (y hora en la evolución).
+// Mismas reglas que el panel: solo ventas pagadas, venta neta, propina fuera; las
+// anulaciones van una fila por comanda, fechadas por su anulación.
+async function desglose({ inicio, fin }) {
+  const p = [inicio, fin];
+  const dia = diaLocal('v.created_at');
+  const [evolucionDia, medios, zonas, garzonesDia, anuladas] = await Promise.all([
+    filasConMontos(
+      `SELECT ${dia} AS fecha, EXTRACT(HOUR FROM ${local('v.created_at')})::int AS hora,
+              SUM(${NETO})::bigint AS monto, COUNT(*)::int AS cantidad
+       FROM ventas v
+       WHERE ${enRango('v.created_at')}
+       GROUP BY 1, 2
+       ORDER BY 1, 2`,
+      p
+    ),
+    filasConMontos(
+      `SELECT ${dia} AS fecha, p.tipo_pago, SUM(p.monto)::bigint AS monto, COUNT(DISTINCT p.venta_id)::int AS cantidad
+       FROM pagos p
+       JOIN ventas v ON v.id = p.venta_id
+       WHERE ${enRango('v.created_at')}
+       GROUP BY 1, p.tipo_pago
+       ORDER BY 1, monto DESC, p.tipo_pago`,
+      p
+    ),
+    filasConMontos(
+      `SELECT ${dia} AS fecha, COALESCE(z.nombre, 'Sin zona') AS zona, SUM(${NETO})::bigint AS monto, COUNT(*)::int AS cantidad
+       FROM ventas v
+       JOIN comandas c ON c.id = v.comanda_id
+       LEFT JOIN mesas m ON m.id = c.mesa_id
+       LEFT JOIN zonas z ON z.id = m.zona_id
+       WHERE ${enRango('v.created_at')}
+       GROUP BY 1, z.id, z.nombre
+       ORDER BY 1, monto DESC, zona`,
+      p
+    ),
+    filasConMontos(
+      `SELECT ${dia} AS fecha, u.nombre AS usuario,
+              COALESCE(SUM(l.productos), 0)::int AS cantidad_productos,
+              SUM(${NETO})::bigint AS monto
+       FROM ventas v
+       JOIN comandas c ON c.id = v.comanda_id
+       JOIN usuarios u ON u.id = c.usuario_id
+       ${LINEAS('v.comanda_id')}
+       WHERE ${enRango('v.created_at')}
+       GROUP BY 1, c.usuario_id, u.nombre
+       ORDER BY 1, monto DESC, usuario`,
+      p
+    ),
+    filasConMontos(
+      `WITH ${ANULADAS}
+       SELECT ${diaLocal('a.anulada_at')} AS fecha, COALESCE(u.nombre, 'Sin usuario') AS usuario, a.comanda_id,
+              COALESCE(l.productos, 0)::int AS cantidad_productos,
+              COALESCE(l.brutas, 0)::bigint AS monto
+       FROM anuladas a
+       LEFT JOIN usuarios u ON u.id = a.usuario_id
+       ${LINEAS('a.comanda_id')}
+       ORDER BY a.anulada_at, a.comanda_id`,
+      p
+    ),
+  ]);
+  return { evolucion: evolucionDia, medios_pago: medios, zonas, garzones: garzonesDia, anulaciones: anuladas };
+}
+
+module.exports = { totales, evolucion, porDiaSemana, porHora, mediosPago, porZona, garzones, anulaciones, desglose };

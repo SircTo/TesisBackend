@@ -2,6 +2,7 @@
 
 const reporteService = require('../services/reporte.service');
 const reportePanelService = require('../services/reportePanel.service');
+const reporteExportService = require('../services/reporteExport.service');
 const V = require('../validators/reporte.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -50,4 +51,22 @@ const panelOperacion = asyncHandler(async (req, res) => {
   res.json(await reportePanelService.panelOperacion(V.validarPanel(req.query)));
 });
 
-module.exports = { ventas, productosMasVendidos, ingresos, stock, movimientos, resumen, panelVentas, panelProductos, panelOperacion };
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// GET /api/reportes/export/:pestana
+// El frontend corre en otro origen: se expone Content-Disposition para que lea el nombre.
+const exportar = asyncHandler(async (req, res) => {
+  const filtros = V.validarExport(req.params.pestana, req.query);
+  const { nombre, buffer } = await reporteExportService.exportar(filtros.pestana, filtros);
+  res.set({
+    'Content-Type': XLSX,
+    'Content-Disposition': `attachment; filename="${nombre}"`,
+    'Access-Control-Expose-Headers': 'Content-Disposition',
+  });
+  res.send(buffer);
+});
+
+module.exports = {
+  ventas, productosMasVendidos, ingresos, stock, movimientos, resumen,
+  panelVentas, panelProductos, panelOperacion, exportar,
+};

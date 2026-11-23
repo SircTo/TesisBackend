@@ -9,6 +9,8 @@ const { query } = require('../config/db');
 const ZONA = 'America/Santiago';
 const local = (col) => `(${col} AT TIME ZONE '${ZONA}')`;
 const enRango = (col) => `${local(col)} >= $1::timestamp AND ${local(col)} < $2::timestamp`;
+// Día local 'YYYY-MM-DD' (desgloses por fecha del export).
+const diaLocal = (col) => `to_char(${local(col)}, 'YYYY-MM-DD')`;
 
 // Las sumas de montos se piden como bigint (un rango de 2 años puede pasar el
 // máximo de integer) y pg las entrega como texto: se pasan a número aquí.
@@ -49,4 +51,4 @@ const bucket = (col) => `date_trunc($3::text, ${local(col)})`;
 // la etiqueta se acota al inicio para no mostrar días fuera del período.
 const etiqueta = (b) => `to_char(GREATEST(${b}, $1::timestamp), $5::text)`;
 
-module.exports = { local, enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta };
+module.exports = { local, enRango, diaLocal, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta };
