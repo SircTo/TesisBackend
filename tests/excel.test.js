@@ -71,6 +71,29 @@ describe('utils/excel', () => {
     expect(ws.getCell('D6').value).toBe(0);
   });
 
+  test('nombres de hoja inválidos, vacíos y duplicados', () => {
+    const libro = nuevo();
+    const a = agregarHoja(libro, { nombre: 'Bebidas/Jugos', titulo: 't', columnas, filas: [] });
+    expect(a.name).toBe('Bebidas-Jugos');
+    const larga = 'Categoría muy larga '.repeat(2) + 'A';
+    const b = agregarHoja(libro, { nombre: larga, titulo: 't', columnas, filas: [] });
+    const c = agregarHoja(libro, { nombre: larga.slice(0, 35) + 'B', titulo: 't', columnas, filas: [] });
+    expect(b.name).toHaveLength(31);
+    expect(c.name).not.toBe(b.name);
+    expect(c.name.length).toBeLessThanOrEqual(31);
+    expect(agregarHoja(libro, { nombre: '', titulo: 't', columnas, filas: [] }).name).toBe('Hoja');
+    expect(agregarHoja(libro, { nombre: '[*]', titulo: 't', columnas, filas: [] }).name).toBe('---');
+  });
+
+  test('encabezados legibles, día alineado a la izquierda y hora con formato', async () => {
+    const libro = nuevo();
+    agregarHoja(libro, { nombre: 'E', titulo: 'E', columnas, filas });
+    const ws = (await releer(libro)).getWorksheet('E');
+    expect(ws.getCell('C6').numFmt).toBe('0":00"');
+    expect(ws.getCell('B6').alignment.horizontal).toBe('left');
+    columnas.forEach((c, i) => expect(ws.getColumn(i + 1).width).toBeGreaterThanOrEqual(c.header.length + 5));
+  });
+
   test('nombre de hoja truncado a 31', () => {
     const libro = nuevo();
     const ws = agregarHoja(libro, { nombre: 'x'.repeat(50), titulo: 't', columnas, filas: [] });

@@ -16,7 +16,7 @@ const FORMATOS = {
   porcentaje: '0.0%',
   fecha: 'dd/mm/yyyy',
   dia_semana: 'dddd',
-  hora: '0',
+  hora: '0":00"',
 };
 const NUMERICOS = ['entero', 'decimal', 'monto', 'porcentaje', 'hora'];
 
@@ -82,14 +82,31 @@ function anchoFinal(w) {
   return Math.min(45, Math.max(10, Math.ceil(w) + 3));
 }
 
+// Reserva espacio para el botón del autofiltro, que tapa el final del encabezado.
+function anchoColumna(encabezado, contenido) {
+  return Math.min(45, Math.max(12, encabezado.length + 5, Math.ceil(contenido) + 3));
+}
+
+function nombreHojaValido(libro, nombre) {
+  let base = String(nombre || '').replace(/[:\\/?*[\]]/g, '-').replace(/^'+|'+$/g, '').trim().slice(0, 31).trim();
+  if (!base) base = 'Hoja';
+  const usados = new Set(libro.worksheets.map((h) => h.name.toLowerCase()));
+  let candidato = base;
+  for (let n = 2; usados.has(candidato.toLowerCase()); n += 1) {
+    const sufijo = ` (${n})`;
+    candidato = base.slice(0, 31 - sufijo.length).trim() + sufijo;
+  }
+  return candidato;
+}
+
 function agregarHoja(libro, { nombre, titulo, columnas, filas, totales = [] }) {
-  const ws = libro.addWorksheet(String(nombre).slice(0, 31), {
+  const ws = libro.addWorksheet(nombreHojaValido(libro, nombre), {
     views: [{ state: 'frozen', ySplit: FILA_TABLA }],
   });
   encabezadoHoja(ws, libro, titulo);
 
   const esNum = (i) => NUMERICOS.includes(columnas[i].tipo);
-  const anchos = columnas.map((c) => c.header.length);
+  const anchos = columnas.map(() => 0);
   estiloEncabezadoTabla(ws, columnas.map((c) => c.header), esNum);
 
   filas.forEach((datos, idx) => {
@@ -101,6 +118,7 @@ function agregarHoja(libro, { nombre, titulo, columnas, filas, totales = [] }) {
       cel.value = v;
       if (fmt) cel.numFmt = fmt;
       if (esNum(i)) cel.alignment = { horizontal: 'right' };
+      else if (c.tipo === 'dia_semana') cel.alignment = { horizontal: 'left' };
       cel.border = { bottom: bordeFino };
       if (idx % 2 === 1) cel.fill = relleno(BANDA);
       anchos[i] = Math.max(anchos[i], c.tipo === 'dia_semana' ? 10 : longitud(v, fmt));
@@ -130,7 +148,7 @@ function agregarHoja(libro, { nombre, titulo, columnas, filas, totales = [] }) {
     from: { row: FILA_TABLA, column: 1 },
     to: { row: Math.max(FILA_TABLA, ultima), column: columnas.length },
   };
-  columnas.forEach((c, i) => { ws.getColumn(i + 1).width = c.width || anchoFinal(anchos[i]); });
+  columnas.forEach((c, i) => { ws.getColumn(i + 1).width = c.width || anchoColumna(c.header, anchos[i]); });
   return ws;
 }
 
