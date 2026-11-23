@@ -11,9 +11,6 @@ const router = Router();
 router.use(authenticate, authorize('administrador'));
 
 router.get('/ventas', ctrl.ventas);
-router.get('/productos-mas-vendidos', ctrl.productosMasVendidos);
-router.get('/ingresos', ctrl.ingresos);
-router.get('/resumen', ctrl.resumen);
 router.get('/stock', ctrl.stock);
 router.get('/movimientos', ctrl.movimientos);
 
