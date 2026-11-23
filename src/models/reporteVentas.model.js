@@ -1,6 +1,7 @@
 'use strict';
 
 const { query } = require('../config/db');
+const { local, enRango, aNumeros, filasConMontos, paramsSerie, SERIE, bucket, etiqueta } = require('./reporteComun');
 
 // Consultas de la pestaña Ventas del panel de reportes.
 // Todas reciben r = { inicio, fin }: timestamps locales de Chile, fin exclusivo.
@@ -8,29 +9,7 @@ const { query } = require('../config/db');
 // El monto de los gráficos es la venta neta: subtotal (ya con descuento por línea)
 // menos el descuento por tipo de cliente. La propina nunca es venta.
 
-const ZONA = 'America/Santiago';
-const local = (col) => `(${col} AT TIME ZONE '${ZONA}')`;
-const enRango = (col) => `${local(col)} >= $1::timestamp AND ${local(col)} < $2::timestamp`;
 const NETO = 'v.subtotal - v.descuento_total';
-
-// Las sumas de montos se piden como bigint (un rango de 2 años puede pasar el
-// máximo de integer) y pg las entrega como texto: se pasan a número aquí.
-const aNumeros = (fila, campos) => {
-  const r = { ...fila };
-  campos.forEach((c) => { r[c] = Number(r[c]); });
-  return r;
-};
-const filasConMontos = async (sql, params, campos = ['monto']) => {
-  const { rows } = await query(sql, params);
-  return rows.map((f) => aNumeros(f, campos));
-};
-
-const GRANULARIDADES = {
-  hora: { unidad: 'hour', formato: 'YYYY-MM-DD HH24:00' },
-  dia: { unidad: 'day', formato: 'YYYY-MM-DD' },
-  semana: { unidad: 'week', formato: 'YYYY-MM-DD' },
-  mes: { unidad: 'month', formato: 'YYYY-MM-DD' },
-};
 
 // Indicadores del período. Las líneas se agregan por comanda (LATERAL) antes de
 // unirse a ventas, para no multiplicar las filas de ventas por sus líneas.
@@ -54,29 +33,24 @@ async function totales({ inicio, fin }) {
 }
 
 // Evolución por hora/día/semana/mes. La serie completa de buckets sale de
-// generate_series y los buckets sin ventas quedan en 0. Las semanas parten el lunes.
-function evolucion({ inicio, fin }, granularidad) {
-  const { unidad, formato } = GRANULARIDADES[granularidad];
+// generate_series y los buckets sin ventas quedan en 0.
+function evolucion(r, granularidad) {
   return filasConMontos(
-    `WITH serie AS (
-       SELECT b
-       FROM generate_series(date_trunc($3::text, $1::timestamp), $2::timestamp, $4::interval) AS b
-       WHERE b < $2::timestamp
-     ),
+    `WITH ${SERIE},
      datos AS (
-       SELECT date_trunc($3::text, ${local('v.created_at')}) AS b,
+       SELECT ${bucket('v.created_at')} AS b,
               SUM(${NETO}) AS monto, COUNT(*) AS cantidad
        FROM ventas v
        WHERE ${enRango('v.created_at')}
        GROUP BY 1
      )
-     SELECT to_char(s.b, $5::text) AS etiqueta,
+     SELECT ${etiqueta('s.b')} AS etiqueta,
             COALESCE(d.monto, 0)::bigint AS monto,
             COALESCE(d.cantidad, 0)::int AS cantidad
      FROM serie s
      LEFT JOIN datos d ON d.b = s.b
      ORDER BY s.b`,
-    [inicio, fin, unidad, `1 ${unidad}`, formato]
+    paramsSerie(r, granularidad)
   );
 }
 
