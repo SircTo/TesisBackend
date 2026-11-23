@@ -103,12 +103,13 @@ function porHora({ inicio, fin }) {
 }
 
 // Σ pagos.monto (sin propina) por tipo de pago; cantidad = ventas distintas.
+// Un pago con monto 0 trae solo propina: no cuenta como uso del medio de pago.
 function mediosPago({ inicio, fin }) {
   return filasConMontos(
     `SELECT p.tipo_pago, SUM(p.monto)::bigint AS monto, COUNT(DISTINCT p.venta_id)::int AS cantidad
      FROM pagos p
      JOIN ventas v ON v.id = p.venta_id
-     WHERE ${enRango('v.created_at')}
+     WHERE ${enRango('v.created_at')} AND p.monto > 0
      GROUP BY p.tipo_pago
      ORDER BY monto DESC, p.tipo_pago`,
     [inicio, fin]
@@ -185,7 +186,7 @@ async function desglose({ inicio, fin }) {
       `SELECT ${dia} AS fecha, p.tipo_pago, SUM(p.monto)::bigint AS monto, COUNT(DISTINCT p.venta_id)::int AS cantidad
        FROM pagos p
        JOIN ventas v ON v.id = p.venta_id
-       WHERE ${enRango('v.created_at')}
+       WHERE ${enRango('v.created_at')} AND p.monto > 0
        GROUP BY 1, p.tipo_pago
        ORDER BY 1, monto DESC, p.tipo_pago`,
       p

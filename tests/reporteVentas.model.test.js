@@ -77,6 +77,7 @@ describe('reporteVentas.model', () => {
     const [sql] = ultimaConsulta();
     expect(sql).toMatch(/SUM\(p\.monto\)/);
     expect(sql).toMatch(/COUNT\(DISTINCT p\.venta_id\)/);
+    expect(sql).toMatch(/AND p\.monto > 0/);
     expect(filas).toEqual([{ tipo_pago: 'efectivo', monto: 9000, cantidad: 2 }]);
   });
 
@@ -155,6 +156,8 @@ describe('reporteVentas.desglose (export)', () => {
     });
     const d = await reporteVentas.desglose(R);
     expect(consultaCon(/p\.tipo_pago/)[0]).toMatch(/COUNT\(DISTINCT p\.venta_id\)/);
+    // Un pago con monto 0 (solo propina) no cuenta como uso del medio de pago.
+    expect(consultaCon(/p\.tipo_pago/)[0]).toMatch(/AND p\.monto > 0/);
     expect(consultaCon(/AS zona/)[0]).toMatch(/COALESCE\(z\.nombre, 'Sin zona'\)/);
     const [sqlG] = consultaCon(/c\.usuario_id/);
     expect(sqlG).toMatch(FECHA_LOCAL);
