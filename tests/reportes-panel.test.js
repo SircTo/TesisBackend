@@ -7,8 +7,13 @@ const reporteVentas = require('../src/models/reporteVentas.model');
 jest.mock('../src/models/reporteProductos.model');
 const reporteProductos = require('../src/models/reporteProductos.model');
 
+jest.mock('../src/models/reporteOperacion.model');
+const reporteOperacion = require('../src/models/reporteOperacion.model');
+jest.mock('../src/services/caja.service');
+const cajaService = require('../src/services/caja.service');
+
 const app = require('../src/app');
-const { kpi, panelVentas, panelProductos } = require('../src/services/reportePanel.service');
+const { kpi, panelVentas, panelProductos, panelOperacion } = require('../src/services/reportePanel.service');
 const { resolverPeriodo, ahoraChile } = require('../src/utils/periodo');
 const { tokenPara } = require('./helpers');
 
@@ -300,5 +305,74 @@ describe('GET /api/reportes/panel/productos', () => {
     const res = await request(app).get(URL).set('Authorization', GARZON());
     expect(res.status).toBe(403);
     expect(reporteProductos.productos).not.toHaveBeenCalled();
+  });
+});
+
+function modeloOperacionVacio() {
+  reporteOperacion.preparacion.mockResolvedValue([]);
+  reporteOperacion.preparacionPorDia.mockResolvedValue([]);
+  reporteOperacion.propinasGarzon.mockResolvedValue([]);
+  reporteOperacion.porTipoCliente.mockResolvedValue([]);
+  reporteOperacion.insumos.mockResolvedValue([]);
+  reporteOperacion.sesionesCerradas.mockResolvedValue([]);
+}
+
+describe('panelOperacion (servicio)', () => {
+  const AHORA = '2026-10-26 13:00:00';
+  const FILTROS = { desde: '2026-10-20', hasta: '2026-10-26' };
+  const ACTUAL = { inicio: '2026-10-20 00:00:00', fin: '2026-10-26 13:00:00' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    modeloOperacionVacio();
+  });
+
+  it('período vacío: todas las secciones vacías y sin NaN', async () => {
+    const r = await panelOperacion(FILTROS, AHORA);
+    expect(Object.keys(r)).toEqual(['periodo', 'preparacion', 'propinas_garzon', 'tipo_cliente', 'insumos', 'arqueos']);
+    expect(r.preparacion).toEqual({ por_area: [], por_dia: [] });
+    expect(r.arqueos).toEqual([]);
+    expect(cajaService.arqueo).not.toHaveBeenCalled();
+    expect(tieneNaN(r)).toBe(false);
+    expect(reporteOperacion.preparacion).toHaveBeenCalledWith(ACTUAL);
+  });
+
+  it('llama arqueo una vez por sesión, mapea por_tipo más total y omite las sin conteo', async () => {
+    reporteOperacion.sesionesCerradas.mockResolvedValue([
+      { id: 1, cierre_at: 'a' }, { id: 2, cierre_at: 'b' }, { id: 3, cierre_at: 'c' },
+    ]);
+    cajaService.arqueo.mockImplementation(async (id) => ({
+      diferencia: id === 2 ? null
+        : { total: -500, por_tipo: { efectivo: -1000, tarjeta: 500, transferencia: 0 } },
+    }));
+    const { arqueos } = await panelOperacion(FILTROS, AHORA);
+    expect(cajaService.arqueo).toHaveBeenCalledTimes(3);
+    expect(arqueos).toEqual([
+      { caja_sesion_id: 1, cierre_at: 'a', diferencia: { efectivo: -1000, tarjeta: 500, transferencia: 0, total: -500 } },
+      { caja_sesion_id: 3, cierre_at: 'c', diferencia: { efectivo: -1000, tarjeta: 500, transferencia: 0, total: -500 } },
+    ]);
+  });
+});
+
+describe('GET /api/reportes/panel/operacion', () => {
+  const URL = '/api/reportes/panel/operacion?desde=2026-10-20&hasta=2026-10-26';
+  beforeEach(() => { jest.clearAllMocks(); modeloOperacionVacio(); });
+
+  it('200 con todas las secciones', async () => {
+    const res = await request(app).get(URL).set('Authorization', ADMIN());
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body)).toEqual(expect.arrayContaining([
+      'periodo', 'preparacion', 'propinas_garzon', 'tipo_cliente', 'insumos', 'arqueos',
+    ]));
+  });
+
+  it('400 con rango inválido', async () => {
+    const res = await request(app).get('/api/reportes/panel/operacion?desde=2026-10-26&hasta=2026-10-20').set('Authorization', ADMIN());
+    expect(res.status).toBe(400);
+  });
+
+  it('403 para garzón', async () => {
+    const res = await request(app).get(URL).set('Authorization', GARZON());
+    expect(res.status).toBe(403);
   });
 });

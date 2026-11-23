@@ -5,6 +5,8 @@
 // a partir del modelo de su pestaña.
 const reporteVentas = require('../models/reporteVentas.model');
 const reporteProductos = require('../models/reporteProductos.model');
+const reporteOperacion = require('../models/reporteOperacion.model');
+const cajaService = require('./caja.service');
 const { resolverPeriodo, ahoraChile } = require('../utils/periodo');
 
 // Indicador con su variación contra el período anterior (null si no hay base).
@@ -143,4 +145,43 @@ async function panelProductos(filtros, ahora = ahoraChile()) {
   };
 }
 
-module.exports = { kpi, panelVentas, panelProductos };
+// Diferencia de caja de cada sesión cerrada del período. Las sesiones sin conteo
+// (diferencia null) no tienen qué comparar y se omiten.
+async function arqueosCerrados(sesiones) {
+  const arqueos = await Promise.all(sesiones.map((s) => cajaService.arqueo(s.id)));
+  return sesiones.flatMap((s, i) => {
+    const d = arqueos[i].diferencia;
+    if (!d) return [];
+    const { efectivo, tarjeta, transferencia } = d.por_tipo;
+    return [{
+      caja_sesion_id: s.id,
+      cierre_at: s.cierre_at,
+      diferencia: { efectivo, tarjeta, transferencia, total: d.total },
+    }];
+  });
+}
+
+async function panelOperacion(filtros, ahora = ahoraChile()) {
+  const periodo = resolverPeriodo({ desde: filtros.desde, hasta: filtros.hasta, ahora });
+  const r = periodo.actual;
+
+  const [porArea, porDia, propinas, tipoCliente, insumos, sesiones] = await Promise.all([
+    reporteOperacion.preparacion(r),
+    reporteOperacion.preparacionPorDia(r),
+    reporteOperacion.propinasGarzon(r),
+    reporteOperacion.porTipoCliente(r),
+    reporteOperacion.insumos(r),
+    reporteOperacion.sesionesCerradas(r),
+  ]);
+
+  return {
+    periodo,
+    preparacion: { por_area: porArea, por_dia: porDia },
+    propinas_garzon: propinas,
+    tipo_cliente: tipoCliente,
+    insumos,
+    arqueos: await arqueosCerrados(sesiones),
+  };
+}
+
+module.exports = { kpi, panelVentas, panelProductos, panelOperacion };
