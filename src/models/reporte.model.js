@@ -1,13 +1,17 @@
 'use strict';
 
 const { query } = require('../config/db');
+const { local } = require('./reporteComun');
+
+// Los filtros de fecha se comparan en hora de Chile: desde es el inicio del día
+// local y hasta llega como 'YYYY-MM-DDT23:59:59.999' (fin del día, inclusivo).
 
 // Reporte de ventas con filtros y paginación (RF_22, IS_04).
 async function ventas({ desde, hasta, productoId, usuarioId, page = 1, pageSize = 20 } = {}) {
   const cond = [];
   const params = [];
-  if (desde) { params.push(desde); cond.push(`v.created_at >= $${params.length}`); }
-  if (hasta) { params.push(hasta); cond.push(`v.created_at <= $${params.length}`); }
+  if (desde) { params.push(desde); cond.push(`${local('v.created_at')} >= $${params.length}::timestamp`); }
+  if (hasta) { params.push(hasta); cond.push(`${local('v.created_at')} <= $${params.length}::timestamp`); }
   if (usuarioId) { params.push(usuarioId); cond.push(`v.usuario_id = $${params.length}`); }
   if (productoId) {
     params.push(productoId);
@@ -72,8 +76,8 @@ async function movimientos({ usuarioId, desde, hasta, page = 1, pageSize = 20 } 
   const cond = [];
   const params = [];
   if (usuarioId) { params.push(usuarioId); cond.push(`t.usuario_id = $${params.length}`); }
-  if (desde) { params.push(desde); cond.push(`t.created_at >= $${params.length}`); }
-  if (hasta) { params.push(hasta); cond.push(`t.created_at <= $${params.length}`); }
+  if (desde) { params.push(desde); cond.push(`${local('t.created_at')} >= $${params.length}::timestamp`); }
+  if (hasta) { params.push(hasta); cond.push(`${local('t.created_at')} <= $${params.length}::timestamp`); }
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
 
   const { rows: cRows } = await query(`SELECT COUNT(*)::int AS total FROM trazabilidad t ${where}`, params);
