@@ -40,7 +40,7 @@ const diasEntre = (desde, hasta) => Math.round((aUtc(hasta) - aUtc(desde)) / 864
 function granularidadPara(dias) {
   if (dias <= 1) return 'hora';
   if (dias <= 31) return 'dia';
-  if (dias <= 183) return 'semana';
+  if (dias <= 184) return 'semana';
   return 'mes';
 }
 

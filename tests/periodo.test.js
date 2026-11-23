@@ -79,7 +79,7 @@ describe('resolverPeriodo', () => {
     expect(err.message).toMatch(/posterior a hoy/);
   });
 
-  it.each([[31, 'dia'], [32, 'semana'], [183, 'semana'], [184, 'mes']])('%i días → %s', (n, g) => {
+  it.each([[31, 'dia'], [32, 'semana'], [184, 'semana'], [185, 'mes']])('%i días → %s', (n, g) => {
     const hasta = '2026-09-30';
     const p = resolverPeriodo({ desde: sumarDias(hasta, -(n - 1)), hasta, ahora: AHORA });
     expect(p.dias).toBe(n);
