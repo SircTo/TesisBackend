@@ -84,7 +84,7 @@ function anchoFinal(w) {
 
 // Reserva espacio para el botón del autofiltro, que tapa el final del encabezado.
 function anchoColumna(encabezado, contenido) {
-  return Math.min(45, Math.max(12, encabezado.length + 5, Math.ceil(contenido) + 3));
+  return Math.min(45, Math.max(12, encabezado.length + 7, Math.ceil(contenido) + 3));
 }
 
 function nombreHojaValido(libro, nombre) {
@@ -108,6 +108,10 @@ function agregarHoja(libro, { nombre, titulo, columnas, filas, totales = [] }) {
   const esNum = (i) => NUMERICOS.includes(columnas[i].tipo);
   const anchos = columnas.map(() => 0);
   estiloEncabezadoTabla(ws, columnas.map((c) => c.header), esNum);
+  // El botón del autofiltro se dibuja al borde derecho: sangría para que no tape el texto.
+  columnas.forEach((_, i) => {
+    if (esNum(i)) ws.getRow(FILA_TABLA).getCell(i + 1).alignment = { vertical: 'middle', horizontal: 'right', indent: 2 };
+  });
 
   filas.forEach((datos, idx) => {
     const fila = ws.getRow(FILA_TABLA + 1 + idx);

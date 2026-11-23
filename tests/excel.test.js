@@ -91,7 +91,9 @@ describe('utils/excel', () => {
     const ws = (await releer(libro)).getWorksheet('E');
     expect(ws.getCell('C6').numFmt).toBe('0":00"');
     expect(ws.getCell('B6').alignment.horizontal).toBe('left');
-    columnas.forEach((c, i) => expect(ws.getColumn(i + 1).width).toBeGreaterThanOrEqual(c.header.length + 5));
+    columnas.forEach((c, i) => expect(ws.getColumn(i + 1).width).toBeGreaterThanOrEqual(c.header.length + 7));
+    expect(ws.getCell('D5').alignment).toMatchObject({ horizontal: 'right', indent: 2 });
+    expect(ws.getCell('A5').alignment.indent || 0).toBe(0);
   });
 
   test('nombre de hoja truncado a 31', () => {
