@@ -59,4 +59,16 @@ function validarCantidadItem(body = {}) {
   return body.cantidad;
 }
 
-module.exports = { validarCrear, validarItem, validarActualizar, validarCambioEstado, validarCantidadItem };
+// Observación de un ítem por enviar. '' = sin observación (columna VARCHAR(255)).
+function validarObservacionesItem(body = {}) {
+  if (typeof body.observaciones !== 'string') {
+    throw new ApiError(400, 'observaciones debe ser un texto.');
+  }
+  const texto = body.observaciones.trim();
+  if (texto.length > 255) {
+    throw new ApiError(400, 'observaciones admite hasta 255 caracteres.');
+  }
+  return texto;
+}
+
+module.exports = { validarCrear, validarItem, validarActualizar, validarCambioEstado, validarCantidadItem, validarObservacionesItem };

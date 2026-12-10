@@ -91,6 +91,15 @@ async function actualizarCantidad(id, cantidad, exec = query) {
   return rows[0] || null;
 }
 
+// Guarda la observación ('' se guarda como NULL). Solo si el ítem aún no se envió.
+async function actualizarObservaciones(id, observaciones, exec = query) {
+  const { rows } = await exec(
+    `UPDATE comanda_detalle SET observaciones = $2 WHERE id = $1 AND envio_id IS NULL RETURNING ${CAMPOS}`,
+    [id, observaciones === '' ? null : observaciones]
+  );
+  return rows[0] || null;
+}
+
 async function eliminar(id, exec = query) {
   const { rowCount } = await exec('DELETE FROM comanda_detalle WHERE id = $1 AND envio_id IS NULL', [id]);
   return rowCount > 0;
@@ -158,5 +167,5 @@ async function grabarCostos(comandaId, exec = query) {
 module.exports = {
   grabarCostos,
   listarPorComanda, listarSinEnviar, asignarEnvio, hayPorEnviar, buscarPorId, buscarEnComandaPorProducto,
-  actualizarCantidad, agregar, eliminar, marcarEntregado, todosEntregados, marcarTodosEntregados,
+  actualizarCantidad, actualizarObservaciones, agregar, eliminar, marcarEntregado, todosEntregados, marcarTodosEntregados,
 };

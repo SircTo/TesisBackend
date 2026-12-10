@@ -227,6 +227,49 @@ async function actualizarCantidadItem(comandaId, itemId, cantidad, actorId) {
   return obtener(comandaId);
 }
 
+// Cambia la observación de un ítem por enviar ('' la quita).
+async function actualizarObservacionesItem(comandaId, itemId, observaciones, actorId) {
+  const comanda = await comandaModel.buscarPorId(comandaId);
+  if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
+  if (!ESTADOS_EDITABLES.includes(comanda.estado)) {
+    throw new ApiError(409, `No se puede modificar una comanda ${comanda.estado}.`);
+  }
+  const item = await detalleModel.buscarPorId(itemId);
+  if (!item || item.comanda_id !== comandaId) {
+    throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+  }
+  if (item.envio_id !== null && item.envio_id !== undefined) {
+    throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+  }
+
+  await withTransaction(async (client) => {
+    const exec = (t, p) => client.query(t, p);
+    // Mismo orden de lock que actualizarCantidadItem(): comanda primero y re-lectura
+    // del ítem bajo el lock (un envío concurrente pudo asignarlo a un envío).
+    const bloqueada = await comandaModel.bloquearPorId(comandaId, exec);
+    if (!bloqueada || !ESTADOS_EDITABLES.includes(bloqueada.estado)) {
+      throw new ApiError(409, 'La comanda cambió de estado mientras se modificaba el ítem; volvé a intentarlo.');
+    }
+    const itemActual = await detalleModel.buscarPorId(itemId, exec);
+    if (!itemActual || itemActual.comanda_id !== comandaId) {
+      throw new ApiError(404, 'Ítem no encontrado en la comanda.');
+    }
+    if (itemActual.envio_id !== null && itemActual.envio_id !== undefined) {
+      throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+    }
+    const actualizado = await detalleModel.actualizarObservaciones(itemId, observaciones, exec);
+    if (!actualizado) {
+      throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
+    }
+  });
+
+  await trazabilidad.registrar({
+    usuarioId: actorId, accion: 'modificar', entidad: 'comandas', entidadId: comandaId,
+    detalle: `Cambió la observación de un ítem de la comanda #${comandaId}`,
+  });
+  return obtener(comandaId);
+}
+
 async function eliminarItem(comandaId, itemId, actorId) {
   const comanda = await comandaModel.buscarPorId(comandaId);
   if (!comanda) throw new ApiError(404, 'Comanda no encontrada.');
@@ -590,4 +633,4 @@ async function solicitarCuenta(id, actorId) {
   return obtener(id);
 }
 
-module.exports = { obtener, listar, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, enviar, cambiarEstado, anular, solicitarCuenta };
+module.exports = { obtener, listar, crear, agregarItem, actualizarCantidadItem, actualizarObservacionesItem, eliminarItem, entregarItem, actualizar, enviar, cambiarEstado, anular, solicitarCuenta };
