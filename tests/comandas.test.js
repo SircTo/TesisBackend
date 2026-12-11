@@ -36,6 +36,7 @@ const movimientoMateriaPrimaModel = require('../src/models/movimientoMateriaPrim
 const recetaComandaDescuentoModel = require('../src/models/recetaComandaDescuento.model');
 const configuracionMateriaPrimaModel = require('../src/models/configuracionMateriaPrima.model');
 const avisoModelMP = require('../src/models/avisoStockMateriaPrima.model');
+const trazabilidadModel = require('../src/models/trazabilidad.model');
 const cajaModel = require('../src/models/caja.model');
 const envioModel = require('../src/models/comandaEnvio.model');
 
@@ -301,9 +302,28 @@ describe('/api/comandas', () => {
 
     it('200 con texto vacío quita la observación', async () => {
       preparar();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null, observaciones: 'sin cebolla' });
       const res = await patch({ observaciones: '' });
       expect(res.status).toBe(200);
       expect(detalleModel.actualizarObservaciones).toHaveBeenCalledWith(5, '', expect.any(Function));
+    });
+
+    it('200 sin escribir ni registrar trazabilidad si la observación no cambió', async () => {
+      preparar();
+      trazabilidadModel.registrar.mockClear();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null, observaciones: 'sin cebolla' });
+      const res = await patch({ observaciones: '  sin cebolla ' });
+      expect(res.status).toBe(200);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+      expect(trazabilidadModel.registrar).not.toHaveBeenCalled();
+    });
+
+    it('200 sin escribir si se quita una observación que ya no existía', async () => {
+      preparar();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null, observaciones: null });
+      const res = await patch({ observaciones: '' });
+      expect(res.status).toBe(200);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
     });
 
     it('409 si el ítem ya se envió', async () => {

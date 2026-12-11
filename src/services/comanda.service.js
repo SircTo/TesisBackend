@@ -242,6 +242,7 @@ async function actualizarObservacionesItem(comandaId, itemId, observaciones, act
     throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
   }
 
+  let sinCambio = false;
   await withTransaction(async (client) => {
     const exec = (t, p) => client.query(t, p);
     // Mismo orden de lock que actualizarCantidadItem(): comanda primero y re-lectura
@@ -257,12 +258,18 @@ async function actualizarObservacionesItem(comandaId, itemId, observaciones, act
     if (itemActual.envio_id !== null && itemActual.envio_id !== undefined) {
       throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
     }
+    // El autoguardado reenvía el mismo texto: no se escribe ni se registra de nuevo.
+    if ((itemActual.observaciones ?? '') === observaciones) {
+      sinCambio = true;
+      return;
+    }
     const actualizado = await detalleModel.actualizarObservaciones(itemId, observaciones, exec);
     if (!actualizado) {
       throw new ApiError(409, 'Ese producto ya se envió; no se puede modificar.');
     }
   });
 
+  if (sinCambio) return obtener(comandaId);
   await trazabilidad.registrar({
     usuarioId: actorId, accion: 'modificar', entidad: 'comandas', entidadId: comandaId,
     detalle: `Cambió la observación de un ítem de la comanda #${comandaId}`,
