@@ -36,6 +36,7 @@ const movimientoMateriaPrimaModel = require('../src/models/movimientoMateriaPrim
 const recetaComandaDescuentoModel = require('../src/models/recetaComandaDescuento.model');
 const configuracionMateriaPrimaModel = require('../src/models/configuracionMateriaPrima.model');
 const avisoModelMP = require('../src/models/avisoStockMateriaPrima.model');
+const trazabilidadModel = require('../src/models/trazabilidad.model');
 const cajaModel = require('../src/models/caja.model');
 const envioModel = require('../src/models/comandaEnvio.model');
 
@@ -260,6 +261,122 @@ describe('/api/comandas', () => {
       comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'pagada' });
       const res = await request(app).patch('/api/comandas/1/items/5').set('Authorization', GARZON()).send({ cantidad: 4 });
       expect(res.status).toBe(409);
+    });
+
+    it('201 al sumar cantidad de un producto por enviar no toca su observación', async () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Café', precio: 1000, stock: 10, disponibilidad: true, estado: 'activo' });
+      detalleModel.buscarEnComandaPorProducto.mockResolvedValue({ id: 5, producto_id: 1, cantidad: 2, observaciones: 'sin azúcar' });
+      detalleModel.actualizarCantidad.mockResolvedValue({ id: 5, producto_id: 1, cantidad: 3 });
+      detalleModel.listarPorComanda.mockResolvedValue([]);
+      const res = await request(app)
+        .post('/api/comandas/1/items')
+        .set('Authorization', GARZON())
+        .send({ producto_id: 1, cantidad: 1, observaciones: 'otra cosa' });
+      expect(res.status).toBe(201);
+      expect(detalleModel.actualizarCantidad).toHaveBeenCalled();
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+      expect(detalleModel.agregar).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('observaciones de ítems', () => {
+    const patch = (body, auth = GARZON()) =>
+      request(app).patch('/api/comandas/1/items/5/observaciones').set('Authorization', auth).send(body);
+    const preparar = () => {
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'abierta', descuento_tipo_cliente_porcentaje: null });
+      comandaModel.bloquearPorId.mockResolvedValue({ id: 1, estado: 'abierta' });
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null });
+      detalleModel.actualizarObservaciones.mockResolvedValue({ id: 5, comanda_id: 1, observaciones: 'sin cebolla' });
+      detalleModel.listarPorComanda.mockResolvedValue([]);
+    };
+
+    it('200 guarda la observación de un ítem por enviar', async () => {
+      preparar();
+      const res = await patch({ observaciones: '  sin cebolla  ' });
+      expect(res.status).toBe(200);
+      expect(comandaModel.bloquearPorId).toHaveBeenCalledWith(1, expect.any(Function));
+      expect(detalleModel.actualizarObservaciones).toHaveBeenCalledWith(5, 'sin cebolla', expect.any(Function));
+    });
+
+    it('200 con texto vacío quita la observación', async () => {
+      preparar();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null, observaciones: 'sin cebolla' });
+      const res = await patch({ observaciones: '' });
+      expect(res.status).toBe(200);
+      expect(detalleModel.actualizarObservaciones).toHaveBeenCalledWith(5, '', expect.any(Function));
+    });
+
+    it('200 sin escribir ni registrar trazabilidad si la observación no cambió', async () => {
+      preparar();
+      trazabilidadModel.registrar.mockClear();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null, observaciones: 'sin cebolla' });
+      const res = await patch({ observaciones: '  sin cebolla ' });
+      expect(res.status).toBe(200);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+      expect(trazabilidadModel.registrar).not.toHaveBeenCalled();
+    });
+
+    it('200 sin escribir si se quita una observación que ya no existía', async () => {
+      preparar();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null, observaciones: null });
+      const res = await patch({ observaciones: '' });
+      expect(res.status).toBe(200);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+    });
+
+    it('409 si el ítem ya se envió', async () => {
+      preparar();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 1, producto_id: 1, envio_id: 50 });
+      const res = await patch({ observaciones: 'x' });
+      expect(res.status).toBe(409);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+    });
+
+    it('409 si el ítem se envía justo antes de tomar el lock', async () => {
+      preparar();
+      detalleModel.buscarPorId.mockReset();
+      detalleModel.buscarPorId
+        .mockResolvedValueOnce({ id: 5, comanda_id: 1, producto_id: 1, envio_id: null })
+        .mockResolvedValueOnce({ id: 5, comanda_id: 1, producto_id: 1, envio_id: 50 });
+      const res = await patch({ observaciones: 'x' });
+      expect(res.status).toBe(409);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+    });
+
+    it('409 si la comanda está pagada', async () => {
+      preparar();
+      comandaModel.buscarPorId.mockResolvedValue({ id: 1, estado: 'pagada' });
+      const res = await patch({ observaciones: 'x' });
+      expect(res.status).toBe(409);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
+    });
+
+    it('404 si el ítem es de otra comanda', async () => {
+      preparar();
+      detalleModel.buscarPorId.mockResolvedValue({ id: 5, comanda_id: 2, producto_id: 1, envio_id: null });
+      const res = await patch({ observaciones: 'x' });
+      expect(res.status).toBe(404);
+    });
+
+    it('400 si observaciones no es texto', async () => {
+      preparar();
+      const res = await patch({ observaciones: 3 });
+      expect(res.status).toBe(400);
+    });
+
+    it('400 si supera 255 caracteres', async () => {
+      preparar();
+      const res = await patch({ observaciones: 'x'.repeat(256) });
+      expect(res.status).toBe(400);
+    });
+
+    it('403 para jefe_cocina', async () => {
+      preparar();
+      const res = await patch({ observaciones: 'x' }, COCINA());
+      expect(res.status).toBe(403);
+      expect(detalleModel.actualizarObservaciones).not.toHaveBeenCalled();
     });
   });
 

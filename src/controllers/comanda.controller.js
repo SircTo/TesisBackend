@@ -7,6 +7,7 @@ const {
   validarActualizar,
   validarCambioEstado,
   validarCantidadItem,
+  validarObservacionesItem,
 } = require('../validators/comanda.validator');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -44,6 +45,18 @@ const actualizarCantidadItem = asyncHandler(async (req, res) => {
     Number(req.params.id),
     Number(req.params.itemId),
     cantidad,
+    req.user.id
+  );
+  res.json(comanda);
+});
+
+// PATCH /api/comandas/:id/items/:itemId/observaciones
+const actualizarObservacionesItem = asyncHandler(async (req, res) => {
+  const observaciones = validarObservacionesItem(req.body);
+  const comanda = await comandaService.actualizarObservacionesItem(
+    Number(req.params.id),
+    Number(req.params.itemId),
+    observaciones,
     req.user.id
   );
   res.json(comanda);
@@ -92,4 +105,4 @@ const solicitarCuenta = asyncHandler(async (req, res) => {
   res.json(comanda);
 });
 
-module.exports = { listar, obtener, crear, agregarItem, actualizarCantidadItem, eliminarItem, entregarItem, actualizar, enviar, cambiarEstado, anular, solicitarCuenta };
+module.exports = { listar, obtener, crear, agregarItem, actualizarCantidadItem, actualizarObservacionesItem, eliminarItem, entregarItem, actualizar, enviar, cambiarEstado, anular, solicitarCuenta };
