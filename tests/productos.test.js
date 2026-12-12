@@ -187,6 +187,49 @@ describe('/api/productos', () => {
     });
   });
 
+  describe('sin categoría', () => {
+    it('201 crea un producto sin categoría enviando null', async () => {
+      productoModel.crear.mockResolvedValue({ id: 2, nombre: 'Agua', categoria_id: null, precio: 1000, area: 'barra' });
+      avisoModel.buscarPendiente.mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/productos')
+        .set('Authorization', COCINA())
+        .send({ nombre: 'Agua', categoria_id: null, precio: 1000, area: 'barra' });
+      expect(res.status).toBe(201);
+      expect(categoriaModel.buscarPorId).not.toHaveBeenCalled();
+      expect(productoModel.crear).toHaveBeenCalledWith(expect.objectContaining({ categoriaId: null }), expect.anything());
+    });
+
+    it('200 quita la categoría al actualizar enviando null', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Agua', categoria_id: 3 });
+      productoModel.actualizar.mockResolvedValue({ id: 1, nombre: 'Agua', categoria_id: null });
+      const res = await request(app)
+        .put('/api/productos/1')
+        .set('Authorization', COCINA())
+        .send({ categoria_id: null });
+      expect(res.status).toBe(200);
+      expect(categoriaModel.buscarPorId).not.toHaveBeenCalled();
+      expect(productoModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ categoriaId: null }));
+    });
+
+    it('400 al actualizar con categoria_id 0', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Agua' });
+      const res = await request(app)
+        .put('/api/productos/1')
+        .set('Authorization', COCINA())
+        .send({ categoria_id: 0 });
+      expect(res.status).toBe(400);
+    });
+
+    it('400 con categoria_id no entero', async () => {
+      const res = await request(app)
+        .post('/api/productos')
+        .set('Authorization', COCINA())
+        .send({ nombre: 'Agua', categoria_id: 'x', precio: 1000, area: 'barra' });
+      expect(res.status).toBe(400);
+    });
+  });
+
   describe('GET /por-vencer', () => {
     it('403 un garzón no puede ver los productos por vencer', async () => {
       const res = await request(app).get('/api/productos/por-vencer').set('Authorization', GARZON());

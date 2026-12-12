@@ -27,7 +27,7 @@ function validarCrear(body = {}) {
   if (!AREAS.includes(body.area)) {
     throw new ApiError(400, `El área debe ser una de: ${AREAS.join(', ')}.`);
   }
-  if (body.categoria_id !== undefined && !esEnteroPositivo(body.categoria_id)) {
+  if (body.categoria_id !== undefined && body.categoria_id !== null && !esEnteroPositivo(body.categoria_id)) {
     throw new ApiError(400, 'categoria_id debe ser un entero positivo.');
   }
   if (body.stock !== undefined && !esEnteroNoNegativo(body.stock)) {
@@ -66,7 +66,10 @@ function validarActualizar(body = {}) {
     cambios.nombre = nombre;
   }
   if (body.categoria_id !== undefined) {
-    if (!esEnteroPositivo(body.categoria_id)) throw new ApiError(400, 'categoria_id debe ser un entero positivo.');
+    // null quita la categoría del producto.
+    if (body.categoria_id !== null && !esEnteroPositivo(body.categoria_id)) {
+      throw new ApiError(400, 'categoria_id debe ser un entero positivo.');
+    }
     cambios.categoriaId = body.categoria_id;
   }
   if (body.precio !== undefined) {

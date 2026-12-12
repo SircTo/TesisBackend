@@ -57,7 +57,7 @@ async function crear(datos, actorId) {
 
 async function actualizar(id, cambios, actorId) {
   await obtener(id);
-  if (cambios.categoriaId !== undefined) await asegurarCategoria(cambios.categoriaId);
+  if (cambios.categoriaId) await asegurarCategoria(cambios.categoriaId);
 
   let producto;
   try {
