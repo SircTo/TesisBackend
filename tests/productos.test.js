@@ -212,6 +212,15 @@ describe('/api/productos', () => {
       expect(productoModel.actualizar).toHaveBeenCalledWith(1, expect.objectContaining({ categoriaId: null }));
     });
 
+    it('400 al actualizar con categoria_id 0', async () => {
+      productoModel.buscarPorId.mockResolvedValue({ id: 1, nombre: 'Agua' });
+      const res = await request(app)
+        .put('/api/productos/1')
+        .set('Authorization', COCINA())
+        .send({ categoria_id: 0 });
+      expect(res.status).toBe(400);
+    });
+
     it('400 con categoria_id no entero', async () => {
       const res = await request(app)
         .post('/api/productos')
