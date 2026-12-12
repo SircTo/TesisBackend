@@ -83,21 +83,23 @@ async function actualizar(id, { nombre, categoriaId, precio, stockMinimo, dispon
   const { rows } = await query(
     `UPDATE productos SET
        nombre         = COALESCE($2, nombre),
-       categoria_id   = COALESCE($3, categoria_id),
-       precio         = COALESCE($4, precio),
-       stock_minimo   = COALESCE($5, stock_minimo),
-       disponibilidad = COALESCE($6, disponibilidad),
-       area           = COALESCE($7, area),
-       estado         = COALESCE($8, estado),
-       fecha_caducidad = CASE WHEN $9 THEN $10 ELSE fecha_caducidad END,
-       costo          = CASE WHEN $11 THEN $12 ELSE costo END
+       precio         = COALESCE($3, precio),
+       stock_minimo   = COALESCE($4, stock_minimo),
+       disponibilidad = COALESCE($5, disponibilidad),
+       area           = COALESCE($6, area),
+       estado         = COALESCE($7, estado),
+       fecha_caducidad = CASE WHEN $8 THEN $9 ELSE fecha_caducidad END,
+       costo          = CASE WHEN $10 THEN $11 ELSE costo END,
+       categoria_id   = CASE WHEN $12 THEN $13 ELSE categoria_id END
      WHERE id = $1
      RETURNING ${CAMPOS}`,
     [
-      id, nombre || null, categoriaId || null, precio ?? null, stockMinimo ?? null,
+      id, nombre || null, precio ?? null, stockMinimo ?? null,
       disponibilidad ?? null, area || null, estado || null,
       fechaCaducidad !== undefined, fechaCaducidad || null,
       costo !== undefined, costo ?? null,
+      // categoriaId null quita la categoría; undefined la deja como está.
+      categoriaId !== undefined, categoriaId ?? null,
     ]
   );
   return rows[0] || null;
